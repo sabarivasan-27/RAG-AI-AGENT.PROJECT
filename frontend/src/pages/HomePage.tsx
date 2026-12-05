@@ -82,11 +82,33 @@ export default function HomePage({ navigate }: { navigate: Navigate }) {
       </Card>
 
       {empty ? (
-        <EmptyState
-          title="Memory is empty"
-          hint="Load the demo company (11 meetings, emails, chats and reports) or upload your own files in the Library."
-          action={<Button onClick={loadDemo} loading={loading}><Sparkles className="h-4 w-4" /> Load demo data</Button>}
-        />
+        <div className="space-y-6">
+          <EmptyState
+            title="Memory is empty"
+            hint="Load the demo company (11 meetings, emails, chats and reports) or upload your own files in the Library."
+            action={<Button onClick={loadDemo} loading={loading}><Sparkles className="h-4 w-4" /> Load demo data</Button>}
+          />
+          <Card>
+            <h2 className="mb-3 font-medium text-white">Getting started</h2>
+            <div className="grid gap-4 text-sm md:grid-cols-3">
+              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
+                <p className="text-xs font-medium uppercase tracking-wide text-indigo-300">Step 1</p>
+                <p className="mt-1 font-medium text-white">Load data</p>
+                <p className="mt-1 text-xs text-slate-400">Click Load demo data above or upload your own documents in the Library.</p>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
+                <p className="text-xs font-medium uppercase tracking-wide text-indigo-300">Step 2</p>
+                <p className="mt-1 font-medium text-white">Ask a question</p>
+                <p className="mt-1 text-xs text-slate-400">Use Ask Memory or click an example question above to get cited answers.</p>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
+                <p className="text-xs font-medium uppercase tracking-wide text-indigo-300">Step 3</p>
+                <p className="mt-1 font-medium text-white">Explore graph & timeline</p>
+                <p className="mt-1 text-xs text-slate-400">See how people, projects and decisions connect and evolve over time.</p>
+              </div>
+            </div>
+          </Card>
+        </div>
       ) : (
         <>
           <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
