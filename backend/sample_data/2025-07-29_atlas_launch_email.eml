@@ -1,0 +1,19 @@
+From: Meera Nair <meera@nimbuslabs.example>
+To: All Nimbus Labs <team@nimbuslabs.example>
+Cc: Rahul Verma <rahul@nimbuslabs.example>
+Date: Tue, 29 Jul 2025 11:05:00 +0530
+Subject: Atlas v1 is live for self-serve reporting
+
+Hi team,
+
+Atlas v1 is officially live! Product, finance and operations can now query Pulse metrics directly in Metabase without waiting on manual SQL requests.
+
+What shipped:
+- PostgreSQL read replica syncing every 60 seconds with zero impact on Pulse production traffic.
+- 14 self-serve dashboards covering MRR, revenue per city, clinic onboarding funnel, and Razorpay settlement reconciliation.
+- Total annual infrastructure cost is 1.2 lakh rupees per year, well inside our 18 lakh rupee Atlas budget.
+
+Thanks to Kavya and Vikram for tuning the replica and dbt models. Reply to me if you need a Metabase login or a new metric added.
+
+Cheers,
+Meera

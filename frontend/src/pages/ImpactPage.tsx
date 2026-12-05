@@ -55,6 +55,76 @@ export default function ImpactPage() {
               hint={`keyword search: ${pct(s.multi_hop_keyword_top3_hit)}`} />
           </div>
 
+          <Card className="mb-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-medium text-white">OrgMemory vs Keyword Search</h2>
+              <div className="flex items-center gap-4 text-xs text-slate-300">
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-indigo-500" /> OrgMemory
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-slate-500" /> Keyword search
+                </span>
+              </div>
+            </div>
+            <div className="space-y-5">
+              {[
+                {
+                  label: "Correct answers",
+                  summary: `${pct(s.memory_accuracy)} vs ${pct(s.keyword_top3_hit)}`,
+                  memPct: Math.round(s.memory_accuracy * 100),
+                  memLabel: pct(s.memory_accuracy),
+                  kwPct: Math.round(s.keyword_top3_hit * 100),
+                  kwLabel: pct(s.keyword_top3_hit),
+                },
+                {
+                  label: "Multi-document questions",
+                  summary: `${pct(s.multi_hop_memory_accuracy)} vs ${pct(s.multi_hop_keyword_top3_hit)}`,
+                  memPct: Math.round((s.multi_hop_memory_accuracy ?? 0) * 100),
+                  memLabel: pct(s.multi_hop_memory_accuracy),
+                  kwPct: Math.round((s.multi_hop_keyword_top3_hit ?? 0) * 100),
+                  kwLabel: pct(s.multi_hop_keyword_top3_hit),
+                },
+                (() => {
+                  const manualSec = Math.round(s.avg_manual_minutes * 60);
+                  const maxSec = Math.max(s.avg_memory_seconds, manualSec, 1);
+                  return {
+                    label: "Time to answer (lower is faster)",
+                    summary: `${s.avg_memory_seconds}s vs ${s.avg_manual_minutes} min`,
+                    memPct: Math.max(2, Math.round((s.avg_memory_seconds / maxSec) * 100)),
+                    memLabel: `${s.avg_memory_seconds}s`,
+                    kwPct: Math.max(2, Math.round((manualSec / maxSec) * 100)),
+                    kwLabel: `${s.avg_manual_minutes} min (${manualSec}s)`,
+                  };
+                })(),
+              ].map((m) => (
+                <div key={m.label} className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-slate-200">{m.label}</span>
+                    <span className="text-slate-400">{m.summary}</span>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <div className="h-3 flex-1 overflow-hidden rounded-full bg-slate-800">
+                        <div className="h-full rounded-full bg-indigo-500 transition-all" style={{ width: `${m.memPct}%` }} />
+                      </div>
+                      <span className="w-24 text-right text-xs text-indigo-300">{m.memLabel}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="h-3 flex-1 overflow-hidden rounded-full bg-slate-800">
+                        <div className="h-full rounded-full bg-slate-500 transition-all" style={{ width: `${m.kwPct}%` }} />
+                      </div>
+                      <span className="w-24 text-right text-xs text-slate-400">{m.kwLabel}</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="mt-4 text-xs text-slate-500">
+              How we measured: {s.questions} questions graded by an AI judge; manual keyword-search time assumes 3 minutes per file opened until the answer is found.
+            </p>
+          </Card>
+
           <Card className="p-0">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-800 text-xs uppercase text-slate-500">
