@@ -1,0 +1,8 @@
+[
+  {"ts": "2025-02-05 09:02", "user": "Kavya Iyer", "text": "Heads up: booking API is returning 500s for about 30% of requests since 08:40. I'm on call and looking."},
+  {"ts": "2025-02-05 09:10", "user": "Arjun Mehta", "text": "Is it the new availability query?"},
+  {"ts": "2025-02-05 09:18", "user": "Kavya Iyer", "text": "Yes. The availability lookup in MongoDB does a full collection scan per clinic and joins bookings in application code. It times out under load."},
+  {"ts": "2025-02-05 09:41", "user": "Kavya Iyer", "text": "Mitigated: added a temporary index and a cache. Error rate back to 0.2%. Outage lasted about one hour."},
+  {"ts": "2025-02-05 09:45", "user": "Rahul Verma", "text": "Thanks Kavya. Please own the postmortem. Arjun, put the database question on the agenda for the architecture review."},
+  {"ts": "2025-02-05 10:03", "user": "Priya Sharma", "text": "Two pilot clinics complained. I'll send them an update."}
+]

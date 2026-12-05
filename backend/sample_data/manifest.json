@@ -1,0 +1,13 @@
+[
+  {"file": "2025-01-08_pulse_kickoff_meeting.md", "source_type": "meeting", "project": "Pulse", "date": "2025-01-08"},
+  {"file": "2025-01-20_payments_vendor_email.eml", "source_type": "email", "project": "Pulse", "date": "2025-01-20"},
+  {"file": "2025-02-05_pulse_eng_slack.json", "source_type": "chat", "project": "Pulse", "date": "2025-02-05"},
+  {"file": "2025-02-14_architecture_review_meeting.md", "source_type": "meeting", "project": "Pulse", "date": "2025-02-14"},
+  {"file": "2025-03-03_q1_customer_research_report.md", "source_type": "report", "project": "Pulse", "date": "2025-03-03"},
+  {"file": "2025-03-18_launch_planning_meeting.md", "source_type": "meeting", "project": "Pulse", "date": "2025-03-18"},
+  {"file": "2025-04-02_launch_delay_email.eml", "source_type": "email", "project": "Pulse", "date": "2025-04-02"},
+  {"file": "2025-04-25_security_remediation_report.md", "source_type": "report", "project": "Pulse", "date": "2025-04-25"},
+  {"file": "2025-05-20_post_launch_retro_meeting.md", "source_type": "meeting", "project": "Pulse", "date": "2025-05-20"},
+  {"file": "2025-06-10_atlas_adr.md", "source_type": "decision", "project": "Atlas", "date": "2025-06-10"},
+  {"file": "how_we_work_handbook.txt", "source_type": "document", "project": "", "date": ""}
+]

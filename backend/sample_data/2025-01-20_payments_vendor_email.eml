@@ -1,0 +1,23 @@
+From: Arjun Mehta <arjun@nimbuslabs.example>
+To: Pulse Team <pulse@nimbuslabs.example>
+Cc: Rahul Verma <rahul@nimbuslabs.example>
+Date: Mon, 20 Jan 2025 10:12:00 +0530
+Subject: Decision: payment provider for Pulse
+
+Hi team,
+
+We finished the payment provider evaluation. We compared Stripe, Razorpay and PayU.
+
+Result: we are going with Razorpay.
+
+Why:
+- Native UPI support, and 70% of our pilot clinics take payments over UPI.
+- Lower fees: Razorpay quoted 2% per transaction versus 2.9% for Stripe.
+- Settlement in T+2 days, which the salons asked for.
+
+Stripe was rejected mainly because UPI support was limited for our use case. PayU was rejected because its SDK did not support React Native well.
+
+Kavya will own the Razorpay integration. Rahul approved this on Friday's call.
+
+Thanks,
+Arjun

@@ -1,0 +1,14 @@
+[
+  {"question": "Which payment provider did we choose for Pulse and why?", "answer": "Razorpay, because of native UPI support and lower fees (2% vs 2.9%)", "type": "single", "gold_files": ["2025-01-20_payments_vendor_email.eml"]},
+  {"question": "What database does the Pulse backend use today?", "answer": "PostgreSQL (migrated from MongoDB in February/March 2025)", "type": "multi", "gold_files": ["2025-02-14_architecture_review_meeting.md", "2025-03-18_launch_planning_meeting.md"]},
+  {"question": "Why did we stop using MongoDB?", "answer": "The 5 February outage was caused by a slow availability query, the data is relational and reporting needs joins", "type": "multi", "gold_files": ["2025-02-05_pulse_eng_slack.json", "2025-02-14_architecture_review_meeting.md"]},
+  {"question": "Who approved the move to PostgreSQL?", "answer": "Rahul Verma, the CTO", "type": "single", "gold_files": ["2025-02-14_architecture_review_meeting.md"]},
+  {"question": "Why was the Pulse launch delayed and to when?", "answer": "The SecureAxis security audit found 3 high-severity issues; launch moved from 15 April to 6 May 2025", "type": "single", "gold_files": ["2025-04-02_launch_delay_email.eml"]},
+  {"question": "Who fixed the security audit findings?", "answer": "Kavya Iyer", "type": "single", "gold_files": ["2025-04-25_security_remediation_report.md", "2025-04-02_launch_delay_email.eml"]},
+  {"question": "Which feature was postponed and what customer evidence was there for it?", "answer": "Offline mode was postponed to v2; 31% of research users asked for offline bookings", "type": "multi", "gold_files": ["2025-03-18_launch_planning_meeting.md", "2025-03-03_q1_customer_research_report.md"]},
+  {"question": "What was the biggest customer complaint in Q1 and did fixing it work?", "answer": "Slow onboarding (42%); onboarding was cut from 7 to 3 steps and setup time fell from 22 to 6 minutes", "type": "multi", "gold_files": ["2025-03-03_q1_customer_research_report.md", "2025-05-20_post_launch_retro_meeting.md"]},
+  {"question": "How many signups did Pulse get in the first two weeks?", "answer": "12,000 signups", "type": "single", "gold_files": ["2025-05-20_post_launch_retro_meeting.md"]},
+  {"question": "Who leads Atlas and what is its budget?", "answer": "Meera Nair, 18 lakh rupees", "type": "single", "gold_files": ["2025-05-20_post_launch_retro_meeting.md"]},
+  {"question": "Why did Atlas not choose Snowflake?", "answer": "Cost: about 14 lakh rupees per year would use most of the 18 lakh budget", "type": "multi", "gold_files": ["2025-06-10_atlas_adr.md"]},
+  {"question": "Who was on call during the February outage and who wrote the postmortem?", "answer": "Kavya Iyer", "type": "multi", "gold_files": ["2025-02-05_pulse_eng_slack.json", "how_we_work_handbook.txt"]}
+]
