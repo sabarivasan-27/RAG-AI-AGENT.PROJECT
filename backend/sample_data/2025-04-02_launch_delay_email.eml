@@ -1,0 +1,16 @@
+From: Rahul Verma <rahul@nimbuslabs.example>
+To: All Staff <all@nimbuslabs.example>
+Date: Wed, 2 Apr 2025 18:30:00 +0530
+Subject: Pulse launch moved to 6 May
+
+Team,
+
+The external security audit by SecureAxis found 3 high-severity issues in Pulse:
+1. Booking API allowed reading other clinics' bookings by changing an ID.
+2. Payment webhooks were not signature-verified.
+3. Staff passwords had no rate limiting on login.
+
+We will not launch with these open. The public beta launch moves from 15 April to 6 May 2025.
+Kavya Iyer owns the remediation, with help from Arjun. Sneha will update the campaign dates.
+
+Rahul

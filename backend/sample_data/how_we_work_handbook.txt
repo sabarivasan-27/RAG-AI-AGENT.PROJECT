@@ -1,0 +1,7 @@
+Nimbus Labs engineering handbook (how we work)
+
+On-call: one backend engineer is on call each week. The on-call engineer writes the postmortem within 3 working days.
+Code review: every pull request needs one approval. Changes to payments or security need approval from Arjun Mehta or Kavya Iyer.
+Decisions: big technical decisions are written as ADRs in the docs folder and reviewed by the CTO, Rahul Verma.
+Release: we release the mobile app every two weeks on Tuesday.
+Ask Meera Nair about data and reporting, Kavya Iyer about the backend and security, Priya Sharma about product priorities, and Sneha Reddy about marketing campaigns.

@@ -1,142 +1,98 @@
-# Organizational Memory System
+# OrgMemory: AI-powered Organisational Memory
 
-An AI-powered knowledge assistant built with Python, Streamlit, and Retrieval-Augmented Generation (RAG). It is designed to ingest organizational documents (PDFs, Word documents, and text files), store their vector embeddings locally, and answer questions grounded in your organization's knowledge base.
+OrgMemory turns scattered meetings, emails, chats, reports and documents into one living, searchable memory.
+Ask a question and get an answer with sources. See how people, projects and decisions connect. Follow every
+decision over time, including why it was made and when it changed. It also measures how much faster and more
+accurate this is than searching files by keyword.
 
-> **Current Status:** Phase 2 (Project Foundation) is complete. Document ingestion, embeddings, vector search, and full RAG orchestration will be added in upcoming phases.
+| Page | What it does |
+|---|---|
+| Overview | Live counts, quick ask, latest decisions, one-click demo data |
+| Ask Memory | Chat over the whole memory with cited sources (graph + vector RAG) |
+| Library | Upload PDF/DOCX/XLSX/CSV/TXT/MD/EML/chat-JSON or paste meeting notes |
+| Knowledge Graph | Interactive graph of people, projects, tools and their relationships |
+| Decision Timeline | Every decision captured automatically: what, who, when, why |
+| Insights | AI briefing (themes, changed decisions, risks, open questions) and "who knows what" |
+| Impact | Benchmark: OrgMemory vs keyword search on 12 questions (accuracy, time) |
 
----
+## How it works
 
-## Features & Planned Architecture
-
-- **Provider-Agnostic LLM Layer**: Uses `core/config.py` and `core/llm.py` to decouple AI provider configuration from application logic, with Groq configured initially.
-- **Secret-Safe Configuration**: Loads credentials via `.env` (`python-dotenv`) and excludes sensitive files via `.gitignore`.
-- **Modular RAG Pipeline** *(in progress)*: Clean separation between document ingestion, vector retrieval, and orchestration services.
-
-### Architecture Layers
-
-The system follows a modular, layered architecture so each responsibility stays isolated and easy to extend:
-
-1. **Presentation Layer (`app.py`)**
-   - Streamlit web interface for uploading documents, inspecting system status, and asking questions.
-2. **Core Layer (`core/`)**
-   - `config.py`: Loads environment variables (`AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL`) safely via `python-dotenv`.
-   - `llm.py`: Provider-agnostic LLM interface (`BaseLLMProvider`) with `GroqProvider` as the initial implementation, making it easy to swap or add providers later.
-3. **Ingestion Layer (`ingestion/`)** *(planned)*
-   - `document_loader.py`: Extracts text and metadata from PDF (`pymupdf`), DOCX (`python-docx`), and text files.
-   - `chunker.py`: Splits extracted text into overlapping chunks for indexing.
-4. **Retrieval Layer (`retrieval/`)** *(planned)*
-   - `embeddings.py`: Generates vector embeddings using `sentence-transformers`.
-   - `vector_store.py`: Persists and queries document chunks in local `chromadb`.
-5. **Service Layer (`services/`)** *(planned)*
-   - `rag_service.py`: Coordinates retrieval and LLM generation to produce grounded answers.
-
----
-
-## Technology Stack
-
-- **Frontend / UI**: Streamlit
-- **LLM Provider**: Groq (`groq` SDK / OpenAI-compatible endpoint)
-- **Configuration**: `python-dotenv`
-- **Document Parsing**: PyMuPDF (`pymupdf`), `python-docx`
-- **Embeddings & Vector Store**: `sentence-transformers`, ChromaDB (`chromadb`)
-- **Language**: Python 3.11+
-
----
-
-## Folder Structure
-
-```text
-RAG-AI-AGENT.PROJECT/
-├── app.py                  # Streamlit application entry point
-├── requirements.txt        # Python dependencies
-├── .env.example            # Template for environment variables
-├── .gitignore              # Git exclusions for secrets, caches, and local data
-├── README.md               # Project documentation
-├── core/
-│   ├── __init__.py
-│   ├── config.py           # Environment & AI provider configuration
-│   └── llm.py              # LLM provider abstraction & Groq implementation
-├── ingestion/
-│   ├── __init__.py
-│   ├── document_loader.py  # Document parsing (upcoming)
-│   └── chunker.py          # Text chunking (upcoming)
-├── retrieval/
-│   ├── __init__.py
-│   ├── embeddings.py       # Embedding generation (upcoming)
-│   └── vector_store.py     # ChromaDB vector store (upcoming)
-├── services/
-│   ├── __init__.py
-│   └── rag_service.py      # RAG pipeline orchestration (upcoming)
-├── data/
-│   └── .gitkeep            # Local document & vector store directory
-└── tests/
-    └── .gitkeep            # Automated tests directory
+```
+Upload / paste ──► parsers.py ──► extract.py (LLM: summary, people, decisions) ──► SQLite (store.py)
+                                   └──────────► LightRAG (memory.py): chunks + embeddings + knowledge graph
+Question ──► LightRAG "mix" retrieval (graph + vectors) ──► LLM answer with [n] citations
 ```
 
----
+- **Backend:** Python 3.11+, FastAPI, [LightRAG](https://github.com/HKUDS/LightRAG) (graph RAG), SQLite. All data lives in
+  `backend/data/` as files, so there is no database to install.
+- **Frontend:** React 19, Vite, TypeScript, Tailwind CSS 4, react-force-graph.
+- **AI:** any OpenAI-compatible API. The default is Google Gemini (free key). OpenAI and local Ollama also work.
 
-## Setup on Windows
+## Run it locally (about 10 minutes)
 
-### 1. Create a Python Virtual Environment
+You need **Python 3.11+**, **Node 20+**, **git**, and a free Gemini key from <https://aistudio.google.com/apikey>.
 
-Open PowerShell in the project folder (`D:\downloads\RAG-AI-AGENT.PROJECT`) and run:
+```bash
+git clone https://github.com/sabarivasan-27/RAG-AI-AGENT.PROJECT.git
+cd RAG-AI-AGENT.PROJECT
+```
 
-```powershell
+**Terminal 1: backend**
+
+```bash
+cd backend
 python -m venv .venv
-```
-
-Activate the virtual environment:
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
-
-> If PowerShell blocks script execution, run `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` once and try activating again.
-
-### 2. Install Dependencies
-
-With the virtual environment activated, install the required packages:
-
-```powershell
+# Windows: .venv\Scripts\activate      macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
+cp .env.example .env          # Windows: copy .env.example .env
+# open backend/.env and paste your key after LLM_API_KEY=
+uvicorn app.main:app --reload --port 8000
 ```
 
-### 3. Configure Environment Variables
+**Terminal 2: frontend**
 
-Copy `.env.example` to `.env`:
-
-```powershell
-Copy-Item .env.example .env
+```bash
+cd frontend
+npm install
+npm run dev
 ```
 
-Open `.env` in your editor and replace `your_api_key_here` with your actual Groq API key:
+Open <http://localhost:5173>, click **Load demo data**, wait about 1–2 minutes until all 11 documents show
+**ready** in the Library, then try Ask, Graph, Timeline, Insights and Impact.
 
-```env
-AI_PROVIDER=groq
-AI_API_KEY=your_actual_groq_api_key
-AI_MODEL=llama-3.3-70b-versatile
-AI_BASE_URL=https://api.groq.com/openai/v1
+API docs: <http://localhost:8000/docs>
+
+### Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Sidebar says "AI key missing or backend down" | Backend not running, or `LLM_API_KEY` empty in `backend/.env`. Restart uvicorn after editing `.env`. |
+| Documents show **failed** with `429` | Free-tier rate limit. Set `LLM_MAX_ASYNC=1` in `.env`, restart, delete the failed docs and load again. |
+| Changed `EMBED_MODEL` or `EMBED_DIM` | Stop the backend, delete `backend/data/`, start again and reload documents. |
+| `npm run dev` shows errors about `/api` | Start the backend first, on port 8000. |
+
+## Project layout
+
+```
+backend/
+  app/main.py        HTTP routes
+  app/memory.py      LightRAG engine (insert, ask, graph)
+  app/extract.py     LLM extraction of summary, people, decisions
+  app/insights.py    briefing + who-knows-what
+  app/evaluate.py    benchmark vs keyword search
+  app/store.py       SQLite: documents, decisions, query log
+  app/parsers.py     file -> text
+  sample_data/       demo company: 11 meetings, emails, chats, reports, ADR
+  eval/questions.json  12 benchmark questions with expected answers
+frontend/src/
+  api.ts             every backend call + types
+  components/ui.tsx  shared buttons, cards, badges
+  pages/*.tsx        one file per page
+docs/PLAN.md         team plan, branches, tasks and prompts
+docs/DEMO_SCRIPT.md  3-minute demo script
 ```
 
-Never commit `.env` to Git (it is already excluded by `.gitignore`).
+## Team workflow
 
-### 4. Launch the Streamlit Application
-
-Run:
-
-```powershell
-streamlit run app.py
-```
-
-Streamlit will print a local URL (typically `http://localhost:8501`) that you can open in your browser.
-
----
-
-## Development Roadmap
-
-- **Phase 1**: Repository initialization and project planning.
-- **Phase 2** *(complete)*: Project foundation, directory structure, secret-safe configuration, LLM provider abstraction, and initial Streamlit UI.
-- **Phase 3** *(planned)*: Document ingestion pipeline (`document_loader.py` and `chunker.py`).
-- **Phase 4** *(planned)*: Local embeddings and ChromaDB vector store (`embeddings.py` and `vector_store.py`).
-- **Phase 5** *(planned)*: End-to-end RAG orchestration (`rag_service.py`) and interactive Q&A in Streamlit.
-- **Phase 6** *(planned)*: Automated tests and evaluation.
+See [docs/PLAN.md](docs/PLAN.md). In short: one branch per person, PRs into `main`, only the lead merges, and
+never commit `.env`.

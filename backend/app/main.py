@@ -1,0 +1,233 @@
+"""HTTP API for the Organisational Memory app. Run: uvicorn app.main:app --reload --port 8000"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import uuid
+from contextlib import asynccontextmanager
+from typing import Literal
+
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from app import evaluate, insights
+from app.config import BACKEND_DIR, settings
+from app.extract import extract
+from app.memory import MODES, memory
+from app.parsers import PARSERS, extract_text
+from app.store import Store
+
+log = logging.getLogger("orgmemory")
+store = Store(settings.db_path)
+SOURCE_TYPES = ("meeting", "email", "chat", "document", "report", "decision")
+_tasks: set[asyncio.Task] = set()
+_eval_state = {"running": False, "error": None}
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings.uploads_dir.mkdir(parents=True, exist_ok=True)
+    await memory.start()
+    try:
+        yield
+    finally:
+        await memory.stop()
+
+
+app = FastAPI(title="Organisational Memory API", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins,
+                   allow_methods=["*"], allow_headers=["*"])
+
+
+def _require_llm() -> None:
+    if not settings.llm_api_key:
+        raise HTTPException(503, "LLM_API_KEY is not set. Copy backend/.env.example to backend/.env and add a key.")
+
+
+# ---------------------------------------------------------------- ingestion
+async def _ingest(doc_id: str, title: str, text: str, source_type: str,
+                  project: str | None, doc_date: str | None) -> None:
+    try:
+        meta = await extract(text, title, source_type, doc_date, project)
+        header = (f"[{source_type.upper()}] {title}\nDate: {meta['date'] or 'unknown'}\n"
+                  f"Project: {meta['project'] or 'unknown'}\n\n")
+        await memory.insert(doc_id, header + text, file_path=title)
+        store.add_decisions(doc_id, meta["decisions"])
+        store.update_document(doc_id, status="ready", summary=meta["summary"], people=meta["people"],
+                              doc_date=meta["date"], project=meta["project"], error=None)
+    except Exception as e:
+        log.exception("ingest failed for %s", title)
+        store.update_document(doc_id, status="failed", error=str(e)[:500])
+
+
+def _queue(title: str, text: str, source_type: str, project: str | None, doc_date: str | None) -> str:
+    if not text.strip():
+        raise HTTPException(422, f"'{title}' has no readable text")
+    doc_id = f"doc-{uuid.uuid4().hex[:12]}"
+    (settings.uploads_dir / f"{doc_id}.txt").write_text(text, encoding="utf-8")
+    store.add_document(doc_id, title, source_type, project or None, doc_date or None, len(text))
+    task = asyncio.create_task(_ingest(doc_id, title, text, source_type, project or None, doc_date or None))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+    return doc_id
+
+
+@app.post("/api/documents")
+async def upload(files: list[UploadFile] = File(...), source_type: str = Form("document"),
+                 project: str = Form(""), doc_date: str = Form("")):
+    _require_llm()
+    if source_type not in SOURCE_TYPES:
+        raise HTTPException(422, f"source_type must be one of {SOURCE_TYPES}")
+    ids = []
+    for f in files:
+        try:
+            text = extract_text(f.filename or "file.txt", await f.read())
+        except ValueError as e:
+            raise HTTPException(415, str(e)) from e
+        ids.append(_queue(f.filename or "untitled", text, source_type, project, doc_date))
+    return {"ids": ids}
+
+
+class TextIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    text: str = Field(min_length=1, max_length=2_000_000)
+    source_type: Literal["meeting", "email", "chat", "document", "report", "decision"] = "meeting"
+    project: str = ""
+    doc_date: str = ""
+
+
+@app.post("/api/documents/text")
+async def add_text(body: TextIn):
+    _require_llm()
+    return {"id": _queue(body.title, body.text, body.source_type, body.project, body.doc_date)}
+
+
+@app.post("/api/demo/load")
+async def load_demo():
+    _require_llm()
+    folder = BACKEND_DIR / "sample_data"
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    existing = {d["title"] for d in store.list_documents()}
+    ids = []
+    for item in manifest:
+        if item["file"] in existing:
+            continue
+        text = extract_text(item["file"], (folder / item["file"]).read_bytes())
+        ids.append(_queue(item["file"], text, item["source_type"], item.get("project", ""), item.get("date", "")))
+    return {"queued": len(ids), "skipped": len(manifest) - len(ids)}
+
+
+@app.get("/api/documents")
+async def list_documents():
+    return store.list_documents()
+
+
+@app.get("/api/documents/{doc_id}")
+async def get_document(doc_id: str):
+    doc = store.get_document(doc_id)
+    if not doc:
+        raise HTTPException(404, "document not found")
+    path = settings.uploads_dir / f"{doc_id}.txt"
+    doc["text"] = path.read_text(encoding="utf-8") if path.exists() else ""
+    doc["decisions"] = [d for d in store.list_decisions() if d["doc_id"] == doc_id]
+    return doc
+
+
+@app.delete("/api/documents/{doc_id}")
+async def delete_document(doc_id: str):
+    if not store.get_document(doc_id):
+        raise HTTPException(404, "document not found")
+    await memory.delete(doc_id)
+    store.delete_document(doc_id)
+    (settings.uploads_dir / f"{doc_id}.txt").unlink(missing_ok=True)
+    return {"deleted": doc_id}
+
+
+# ---------------------------------------------------------------- retrieval
+class AskIn(BaseModel):
+    question: str = Field(min_length=3, max_length=2000)
+    mode: str = "mix"
+    history: list[dict] = Field(default_factory=list, max_length=20)
+
+
+@app.post("/api/ask")
+async def ask(body: AskIn):
+    _require_llm()
+    if body.mode not in MODES:
+        raise HTTPException(422, f"mode must be one of {MODES}")
+    history = [{"role": m.get("role"), "content": str(m.get("content", ""))[:4000]}
+               for m in body.history if m.get("role") in ("user", "assistant")]
+    result = await memory.ask(body.question, body.mode, history)
+    store.log_query(body.question, body.mode, result["latency_ms"])
+    return result
+
+
+@app.get("/api/graph")
+async def graph(label: str = "*", max_nodes: int = 300):
+    return await memory.graph(label, max(10, min(max_nodes, 1000)))
+
+
+@app.get("/api/graph/labels")
+async def graph_labels():
+    return await memory.labels()
+
+
+@app.get("/api/decisions")
+async def decisions(project: str | None = None):
+    return store.list_decisions(project)
+
+
+# ---------------------------------------------------------------- insights & eval
+@app.get("/api/stats")
+async def stats():
+    return store.stats()
+
+
+@app.get("/api/insights/expertise")
+async def expertise():
+    return await insights.expertise()
+
+
+class DigestIn(BaseModel):
+    project: str | None = None
+
+
+@app.post("/api/insights/digest")
+async def digest(body: DigestIn):
+    _require_llm()
+    return await insights.digest(store, body.project)
+
+
+async def _run_eval() -> None:
+    try:
+        await evaluate.run(store)
+        _eval_state["error"] = None
+    except Exception as e:
+        log.exception("evaluation failed")
+        _eval_state["error"] = str(e)[:500]
+    finally:
+        _eval_state["running"] = False
+
+
+@app.post("/api/eval/run")
+async def run_eval(background: BackgroundTasks):
+    _require_llm()
+    if _eval_state["running"]:
+        raise HTTPException(409, "evaluation already running")
+    _eval_state["running"] = True
+    background.add_task(_run_eval)
+    return {"started": True}
+
+
+@app.get("/api/eval")
+async def eval_results():
+    return {**_eval_state, "results": evaluate.last_results()}
+
+
+@app.get("/api/health")
+async def health():
+    return {"ok": True, "llm_configured": bool(settings.llm_api_key), "model": settings.llm_model,
+            "embed_model": settings.embed_model, "file_types": list(PARSERS), "source_types": SOURCE_TYPES}

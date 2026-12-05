@@ -1,0 +1,140 @@
+"""SQLite store for what LightRAG does not keep: document metadata, decisions, query log."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS documents (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    project TEXT,
+    doc_date TEXT,
+    people TEXT NOT NULL DEFAULT '[]',
+    summary TEXT,
+    status TEXT NOT NULL,
+    error TEXT,
+    chars INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS decisions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    rationale TEXT,
+    owner TEXT,
+    decision_date TEXT,
+    project TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS queries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    question TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    latency_ms REAL NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_decisions_date ON decisions(decision_date);
+"""
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class Store:
+    def __init__(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA foreign_keys = ON")
+        self._conn.executescript(SCHEMA)
+        self._lock = threading.Lock()
+
+    def _rows(self, sql: str, args: tuple = ()) -> list[dict[str, Any]]:
+        with self._lock:
+            return [dict(r) for r in self._conn.execute(sql, args).fetchall()]
+
+    def _exec(self, sql: str, args: tuple = ()) -> None:
+        with self._lock:
+            self._conn.execute(sql, args)
+            self._conn.commit()
+
+    # ---- documents ----
+    def add_document(self, doc_id: str, title: str, source_type: str, project: str | None,
+                     doc_date: str | None, chars: int) -> None:
+        self._exec(
+            "INSERT OR REPLACE INTO documents (id, title, source_type, project, doc_date, status, chars, created_at)"
+            " VALUES (?, ?, ?, ?, ?, 'processing', ?, ?)",
+            (doc_id, title, source_type, project, doc_date, chars, _now()),
+        )
+
+    def update_document(self, doc_id: str, **fields: Any) -> None:
+        if "people" in fields:
+            fields["people"] = json.dumps(fields["people"])
+        cols = ", ".join(f"{k} = ?" for k in fields)
+        self._exec(f"UPDATE documents SET {cols} WHERE id = ?", (*fields.values(), doc_id))
+
+    def get_document(self, doc_id: str) -> dict | None:
+        rows = self._rows("SELECT * FROM documents WHERE id = ?", (doc_id,))
+        return self._doc(rows[0]) if rows else None
+
+    def list_documents(self) -> list[dict]:
+        return [self._doc(r) for r in self._rows(
+            "SELECT * FROM documents ORDER BY COALESCE(doc_date, created_at) DESC")]
+
+    def delete_document(self, doc_id: str) -> None:
+        self._exec("DELETE FROM documents WHERE id = ?", (doc_id,))
+
+    @staticmethod
+    def _doc(row: dict) -> dict:
+        row["people"] = json.loads(row.get("people") or "[]")
+        return row
+
+    # ---- decisions ----
+    def add_decisions(self, doc_id: str, decisions: list[dict]) -> None:
+        with self._lock:
+            self._conn.execute("DELETE FROM decisions WHERE doc_id = ?", (doc_id,))
+            for d in decisions:
+                self._conn.execute(
+                    "INSERT INTO decisions (doc_id, title, decision, rationale, owner, decision_date, project, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (doc_id, d.get("title") or d.get("decision", "")[:80], d.get("decision", ""),
+                     d.get("rationale"), d.get("owner"), d.get("date"), d.get("project"), _now()),
+                )
+            self._conn.commit()
+
+    def list_decisions(self, project: str | None = None) -> list[dict]:
+        sql = ("SELECT d.*, doc.title AS doc_title, doc.source_type FROM decisions d"
+               " JOIN documents doc ON doc.id = d.doc_id")
+        args: tuple = ()
+        if project:
+            sql += " WHERE d.project = ?"
+            args = (project,)
+        return self._rows(sql + " ORDER BY COALESCE(d.decision_date, d.created_at)", args)
+
+    # ---- queries ----
+    def log_query(self, question: str, mode: str, latency_ms: float) -> None:
+        self._exec("INSERT INTO queries (question, mode, latency_ms, created_at) VALUES (?, ?, ?, ?)",
+                   (question, mode, latency_ms, _now()))
+
+    def stats(self) -> dict:
+        one = lambda sql: self._rows(sql)[0]  # noqa: E731
+        return {
+            "documents": one("SELECT COUNT(*) AS n FROM documents WHERE status = 'ready'")["n"],
+            "processing": one("SELECT COUNT(*) AS n FROM documents WHERE status = 'processing'")["n"],
+            "decisions": one("SELECT COUNT(*) AS n FROM decisions")["n"],
+            "queries": one("SELECT COUNT(*) AS n FROM queries")["n"],
+            "avg_latency_ms": one("SELECT COALESCE(AVG(latency_ms), 0) AS v FROM queries")["v"],
+            "by_source": self._rows(
+                "SELECT source_type, COUNT(*) AS n FROM documents WHERE status = 'ready' GROUP BY source_type"),
+            "projects": [r["project"] for r in self._rows(
+                "SELECT DISTINCT project FROM documents WHERE project IS NOT NULL AND project != '' ORDER BY project")],
+        }
