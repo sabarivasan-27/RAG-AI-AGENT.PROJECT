@@ -6,7 +6,13 @@ An AI-powered knowledge assistant built with Python, Streamlit, and Retrieval-Au
 
 ---
 
-## Planned Architecture
+## Features & Planned Architecture
+
+- **Provider-Agnostic LLM Layer**: Uses `core/config.py` and `core/llm.py` to decouple AI provider configuration from application logic, with Groq configured initially.
+- **Secret-Safe Configuration**: Loads credentials via `.env` (`python-dotenv`) and excludes sensitive files via `.gitignore`.
+- **Modular RAG Pipeline** *(in progress)*: Clean separation between document ingestion, vector retrieval, and orchestration services.
+
+### Architecture Layers
 
 The system follows a modular, layered architecture so each responsibility stays isolated and easy to extend:
 
@@ -23,6 +29,17 @@ The system follows a modular, layered architecture so each responsibility stays 
    - `vector_store.py`: Persists and queries document chunks in local `chromadb`.
 5. **Service Layer (`services/`)** *(planned)*
    - `rag_service.py`: Coordinates retrieval and LLM generation to produce grounded answers.
+
+---
+
+## Technology Stack
+
+- **Frontend / UI**: Streamlit
+- **LLM Provider**: Groq (`groq` SDK / OpenAI-compatible endpoint)
+- **Configuration**: `python-dotenv`
+- **Document Parsing**: PyMuPDF (`pymupdf`), `python-docx`
+- **Embeddings & Vector Store**: `sentence-transformers`, ChromaDB (`chromadb`)
+- **Language**: Python 3.11+
 
 ---
 
@@ -112,3 +129,14 @@ streamlit run app.py
 ```
 
 Streamlit will print a local URL (typically `http://localhost:8501`) that you can open in your browser.
+
+---
+
+## Development Roadmap
+
+- **Phase 1**: Repository initialization and project planning.
+- **Phase 2** *(complete)*: Project foundation, directory structure, secret-safe configuration, LLM provider abstraction, and initial Streamlit UI.
+- **Phase 3** *(planned)*: Document ingestion pipeline (`document_loader.py` and `chunker.py`).
+- **Phase 4** *(planned)*: Local embeddings and ChromaDB vector store (`embeddings.py` and `vector_store.py`).
+- **Phase 5** *(planned)*: End-to-end RAG orchestration (`rag_service.py`) and interactive Q&A in Streamlit.
+- **Phase 6** *(planned)*: Automated tests and evaluation.
