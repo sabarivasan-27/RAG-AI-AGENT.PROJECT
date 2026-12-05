@@ -1,5 +1,7 @@
 # Team plan: OrgMemory hackathon build (deadline 3:00 am)
 
+Frontend details, design rules and the prompt template are in [FRONTEND_PLAN.md](FRONTEND_PLAN.md).
+
 The starter app on `main` already works end to end: upload, Ask with sources, Knowledge Graph, Decision Timeline,
 Insights and Impact. Tonight's job is to **make it better, reliable and demo-ready**, not to start over.
 
