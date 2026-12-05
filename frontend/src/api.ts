@@ -29,6 +29,8 @@ export interface Decision {
   owner: string | null;
   decision_date: string | null;
   project: string | null;
+  superseded_by?: number | null;
+  change_reason?: string | null;
 }
 
 export interface Reference {
@@ -142,6 +144,7 @@ export const api = {
   documents: () => request<Doc[]>("/documents"),
   document: (id: string) => request<Doc>(`/documents/${id}`),
   deleteDocument: (id: string) => request(`/documents/${id}`, { method: "DELETE" }),
+  retryDocument: (id: string) => request<{ id: string; status: string }>(`/documents/${id}/retry`, { method: "POST" }),
   upload: (files: File[], meta: { source_type: SourceType; project: string; doc_date: string }) => {
     const form = new FormData();
     files.forEach((f) => form.append("files", f));
