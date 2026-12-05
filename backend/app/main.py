@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from app import evaluate, insights
 from app.config import BACKEND_DIR, settings
-from app.extract import extract
+from app.extract import extract, link_superseded
 from app.memory import MODES, memory
 from app.parsers import PARSERS, extract_text
 from app.store import Store
@@ -55,7 +55,25 @@ async def _ingest(doc_id: str, title: str, text: str, source_type: str,
         header = (f"[{source_type.upper()}] {title}\nDate: {meta['date'] or 'unknown'}\n"
                   f"Project: {meta['project'] or 'unknown'}\n\n")
         await memory.insert(doc_id, header + text, file_path=title)
-        store.add_decisions(doc_id, meta["decisions"])
+        new_decisions = store.add_decisions(doc_id, meta["decisions"])
+        if new_decisions:
+            try:
+                all_decisions = store.list_decisions()
+                new_ids = {d["id"] for d in new_decisions}
+                by_project: dict[str, list[dict]] = {}
+                for d in new_decisions:
+                    if d.get("project"):
+                        by_project.setdefault(d["project"], []).append(d)
+                for proj, proj_new in by_project.items():
+                    proj_older = [
+                        d for d in all_decisions
+                        if d["id"] not in new_ids and d.get("project") == proj
+                    ]
+                    if proj_older:
+                        links = await link_superseded(proj_new, proj_older)
+                        store.mark_superseded(links)
+            except Exception:
+                log.exception("link_superseded failed for %s", title)
         store.update_document(doc_id, status="ready", summary=meta["summary"], people=meta["people"],
                               doc_date=meta["date"], project=meta["project"], error=None)
     except Exception as e:
@@ -144,6 +162,27 @@ async def delete_document(doc_id: str):
     store.delete_document(doc_id)
     (settings.uploads_dir / f"{doc_id}.txt").unlink(missing_ok=True)
     return {"deleted": doc_id}
+
+
+@app.post("/api/documents/{doc_id}/retry")
+async def retry_document(doc_id: str):
+    _require_llm()
+    doc = store.get_document(doc_id)
+    if not doc:
+        raise HTTPException(404, "document not found")
+    if doc["status"] == "processing":
+        raise HTTPException(409, "document is already processing")
+    path = settings.uploads_dir / f"{doc_id}.txt"
+    if not path.exists():
+        raise HTTPException(404, "uploaded text file not found")
+    text = path.read_text(encoding="utf-8")
+    store.update_document(doc_id, status="processing", error=None)
+    task = asyncio.create_task(
+        _ingest(doc_id, doc["title"], text, doc["source_type"], doc["project"], doc["doc_date"])
+    )
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+    return {"id": doc_id, "status": "processing"}
 
 
 # ---------------------------------------------------------------- retrieval
