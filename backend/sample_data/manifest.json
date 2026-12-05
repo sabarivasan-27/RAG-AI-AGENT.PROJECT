@@ -5,9 +5,17 @@
   {"file": "2025-02-14_architecture_review_meeting.md", "source_type": "meeting", "project": "Pulse", "date": "2025-02-14"},
   {"file": "2025-03-03_q1_customer_research_report.md", "source_type": "report", "project": "Pulse", "date": "2025-03-03"},
   {"file": "2025-03-18_launch_planning_meeting.md", "source_type": "meeting", "project": "Pulse", "date": "2025-03-18"},
+  {"file": "2025-03-28_weekly_status_email.eml", "source_type": "email", "project": "Pulse", "date": "2025-03-28"},
   {"file": "2025-04-02_launch_delay_email.eml", "source_type": "email", "project": "Pulse", "date": "2025-04-02"},
   {"file": "2025-04-25_security_remediation_report.md", "source_type": "report", "project": "Pulse", "date": "2025-04-25"},
+  {"file": "2025-05-08_pulse_pricing_meeting.md", "source_type": "meeting", "project": "Pulse", "date": "2025-05-08"},
   {"file": "2025-05-20_post_launch_retro_meeting.md", "source_type": "meeting", "project": "Pulse", "date": "2025-05-20"},
   {"file": "2025-06-10_atlas_adr.md", "source_type": "decision", "project": "Atlas", "date": "2025-06-10"},
+  {"file": "2025-06-18_atlas_eng_slack.json", "source_type": "chat", "project": "Atlas", "date": "2025-06-18"},
+  {"file": "2025-06-24_hiring_infra_meeting.md", "source_type": "meeting", "project": "Pulse", "date": "2025-06-24"},
+  {"file": "2025-07-15_pulse_offline_reversal_meeting.md", "source_type": "meeting", "project": "Pulse", "date": "2025-07-15"},
+  {"file": "2025-07-29_atlas_launch_email.eml", "source_type": "email", "project": "Atlas", "date": "2025-07-29"},
+  {"file": "2025-08-05_pulse_growth_slack.json", "source_type": "chat", "project": "Pulse", "date": "2025-08-05"},
+  {"file": "2025-08-18_q2_ops_reliability_report.txt", "source_type": "report", "project": "Pulse", "date": "2025-08-18"},
   {"file": "how_we_work_handbook.txt", "source_type": "document", "project": "", "date": ""}
 ]

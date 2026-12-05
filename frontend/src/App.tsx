@@ -9,8 +9,9 @@ import {
   Network,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
+import { Component, useEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
 import { api } from "./api";
+import { ErrorBanner } from "./components/ui";
 import AskPage from "./pages/AskPage";
 import GraphPage from "./pages/GraphPage";
 import HomePage from "./pages/HomePage";
@@ -18,6 +19,24 @@ import ImpactPage from "./pages/ImpactPage";
 import InsightsPage from "./pages/InsightsPage";
 import LibraryPage from "./pages/LibraryPage";
 import TimelinePage from "./pages/TimelinePage";
+
+// Keeps one broken page from turning the whole app into a white screen during the demo.
+class PageBoundary extends Component<{ children: ReactNode }, { err: string | null }> {
+  state = { err: null as string | null };
+  static getDerivedStateFromError(e: Error) {
+    return { err: e.message };
+  }
+  render() {
+    return this.state.err ? (
+      <ErrorBanner
+        error={`This page hit an error: ${this.state.err}`}
+        onRetry={() => window.location.reload()}
+      />
+    ) : (
+      this.props.children
+    );
+  }
+}
 
 export type PageId = "home" | "ask" | "library" | "graph" | "timeline" | "insights" | "impact";
 export type Navigate = (page: PageId, arg?: string) => void;
@@ -42,6 +61,7 @@ function readHash(): { page: PageId; arg?: string } {
 export default function App() {
   const [route, setRoute] = useState(readHash);
   const [llmOk, setLlmOk] = useState<boolean | null>(null);
+  const [ai, setAi] = useState<{ provider?: string; model: string } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const navRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -49,7 +69,10 @@ export default function App() {
     setLlmOk(null);
     api
       .health()
-      .then((h) => setLlmOk(h.llm_configured))
+      .then((h) => {
+        setLlmOk(h.llm_configured);
+        setAi(h);
+      })
       .catch(() => setLlmOk(false));
   };
 
@@ -99,17 +122,24 @@ export default function App() {
         llmOk === null
           ? "Checking memory..."
           : llmOk
-          ? "Memory connected"
+          ? `Memory connected${ai ? ` (${ai.provider ?? "AI"} · ${ai.model})` : ""}`
           : "Sample mode — can't reach memory right now"
       }
     >
       {llmOk === null ? (
         <span className="text-[var(--color-text-muted)]">{compact ? "…" : "Checking memory…"}</span>
       ) : llmOk ? (
-        <span className="flex items-center gap-2 font-medium text-[var(--color-success)]">
-          <span className="h-2 w-2 rounded-full bg-[var(--color-success)]" aria-hidden="true" />
-          {!compact && "Memory connected"}
-        </span>
+        <div>
+          <span className="flex items-center gap-2 font-medium text-[var(--color-success)]">
+            <span className="h-2 w-2 rounded-full bg-[var(--color-success)]" aria-hidden="true" />
+            {!compact && "Memory connected"}
+          </span>
+          {!compact && ai && (
+            <p className="mt-1 text-[11px] text-[var(--color-text-muted)]">
+              Powered by {ai.provider ?? "AI"} · {ai.model}
+            </p>
+          )}
+        </div>
       ) : (
         <div className="flex items-center justify-between gap-2 text-[var(--color-text-muted)]">
           <span className="flex items-center gap-2">
@@ -255,13 +285,15 @@ export default function App() {
 
       <main className="min-w-0 flex-1 bg-[var(--color-bg)] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         <div className="mx-auto max-w-[1200px]">
-          {route.page === "home" && <HomePage navigate={navigate} />}
-          {route.page === "ask" && <AskPage initialQuestion={route.arg} />}
-          {route.page === "library" && <LibraryPage />}
-          {route.page === "graph" && <GraphPage initialLabel={route.arg} navigate={navigate} />}
-          {route.page === "timeline" && <TimelinePage navigate={navigate} />}
-          {route.page === "insights" && <InsightsPage navigate={navigate} />}
-          {route.page === "impact" && <ImpactPage />}
+          <PageBoundary key={route.page}>
+            {route.page === "home" && <HomePage navigate={navigate} />}
+            {route.page === "ask" && <AskPage initialQuestion={route.arg} />}
+            {route.page === "library" && <LibraryPage />}
+            {route.page === "graph" && <GraphPage initialLabel={route.arg} navigate={navigate} />}
+            {route.page === "timeline" && <TimelinePage navigate={navigate} />}
+            {route.page === "insights" && <InsightsPage navigate={navigate} />}
+            {route.page === "impact" && <ImpactPage />}
+          </PageBoundary>
         </div>
       </main>
     </div>

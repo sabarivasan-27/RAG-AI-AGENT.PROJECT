@@ -1,4 +1,4 @@
-import { Search, Sparkles, Trash2, Upload, X } from "lucide-react";
+import { RotateCw, Search, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, type Doc, type SourceType } from "../api";
 import {
@@ -28,6 +28,8 @@ export default function LibraryPage() {
   const [dragging, setDragging] = useState(false);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<SourceType | "all">("all");
+
+  const retryDoc = api.retryDocument;
 
   const refresh = useCallback(async () => {
     try {
@@ -104,7 +106,7 @@ export default function LibraryPage() {
         subtitle="Add meetings, emails, chats, reports, and documents. Each one is read, linked into the graph, and its decisions are captured."
         action={
           <Button variant="secondary" loading={busy} onClick={() => run(api.loadDemo)}>
-            <Sparkles className="h-4 w-4" strokeWidth={1.5} /> Load sample data
+            <Sparkles className="h-4 w-4" strokeWidth={1.5} /> Load demo data
           </Button>
         }
       />
@@ -301,16 +303,28 @@ export default function LibraryPage() {
                         )}
                       </td>
                       <td className="p-3.5 text-right">
-                        <Button
-                          variant="ghost"
-                          aria-label={`Remove ${d.title}`}
-                          title="Delete"
-                          onClick={() => {
-                            if (confirm(`Remove "${d.title}" from memory?`)) run(() => api.deleteDocument(d.id));
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4" strokeWidth={1.5} />
-                        </Button>
+                        <div className="inline-flex items-center gap-1">
+                          {d.status === "failed" && (
+                            <Button
+                              variant="ghost"
+                              aria-label={`Retry ${d.title}`}
+                              title="Retry"
+                              onClick={() => run(() => retryDoc(d.id))}
+                            >
+                              <RotateCw className="h-4 w-4 text-[var(--color-accent)]" strokeWidth={1.5} />
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            aria-label={`Remove ${d.title}`}
+                            title="Delete"
+                            onClick={() => {
+                              if (confirm(`Remove "${d.title}" from memory?`)) run(() => api.deleteDocument(d.id));
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))

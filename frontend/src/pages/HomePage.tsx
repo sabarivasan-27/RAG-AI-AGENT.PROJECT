@@ -110,7 +110,7 @@ export default function HomePage({ navigate }: { navigate: Navigate }) {
             <input
               ref={searchRef}
               aria-label="Ask what your team already knows"
-              className={`${inputClass} h-12 pl-11 pr-10 text-base`}
+              className={`${inputClass} h-12 pl-11 pr-4 text-base`}
               placeholder="Ask about a decision, project, or person… (press /)"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
@@ -136,20 +136,50 @@ export default function HomePage({ navigate }: { navigate: Navigate }) {
       </Card>
 
       {empty ? (
-        <EmptyState
-          title="Add your first project"
-          hint="Upload a meeting transcript and the decisions show up here. Or load the sample Nimbus Labs workspace to try it out."
-          action={
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button onClick={loadDemo} loading={demoLoading}>
-                <Sparkles className="h-4 w-4" strokeWidth={1.5} /> Load sample workspace
-              </Button>
-              <Button variant="secondary" onClick={() => navigate("library")}>
-                Go to Library
-              </Button>
+        <div className="space-y-6">
+          <EmptyState
+            title="Add your first project"
+            hint="Upload a meeting transcript and the decisions show up here. Or load the sample company (19 meetings, emails, chats, and reports)."
+            action={
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button onClick={loadDemo} loading={demoLoading}>
+                  <Sparkles className="h-4 w-4" strokeWidth={1.5} /> Load demo data
+                </Button>
+                <Button variant="secondary" onClick={() => navigate("library")}>
+                  Go to Library
+                </Button>
+              </div>
+            }
+          />
+          <Card>
+            <h2 className="mb-3 font-serif-heading text-lg font-medium text-[var(--color-text)]">
+              Getting started
+            </h2>
+            <div className="grid gap-4 text-sm md:grid-cols-3">
+              <div className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-bg)] p-4">
+                <p className="text-xs font-medium uppercase tracking-wide text-[var(--color-accent-text)]">Step 1</p>
+                <p className="mt-1 font-medium text-[var(--color-text)]">Load data</p>
+                <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+                  Click Load demo data above or upload your own documents in the Library.
+                </p>
+              </div>
+              <div className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-bg)] p-4">
+                <p className="text-xs font-medium uppercase tracking-wide text-[var(--color-accent-text)]">Step 2</p>
+                <p className="mt-1 font-medium text-[var(--color-text)]">Ask a question</p>
+                <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+                  Use Ask Memory or click an example question above to get cited answers.
+                </p>
+              </div>
+              <div className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-bg)] p-4">
+                <p className="text-xs font-medium uppercase tracking-wide text-[var(--color-accent-text)]">Step 3</p>
+                <p className="mt-1 font-medium text-[var(--color-text)]">Explore graph &amp; timeline</p>
+                <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+                  See how people, projects, and decisions connect and evolve over time.
+                </p>
+              </div>
             </div>
-          }
-        />
+          </Card>
+        </div>
       ) : (
         <>
           <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -172,10 +202,10 @@ export default function HomePage({ navigate }: { navigate: Navigate }) {
             <Card>
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="font-serif-heading text-lg font-semibold text-[var(--color-text)]">
-                  Recent decisions
+                  Latest decisions
                 </h2>
                 <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => navigate("timeline")}>
-                  View timeline →
+                  Open timeline →
                 </Button>
               </div>
               {loading && !decisions ? (
@@ -194,7 +224,7 @@ export default function HomePage({ navigate }: { navigate: Navigate }) {
                     <li key={d.id} className="py-3 first:pt-0 last:pb-0">
                       <p className="text-sm font-medium text-[var(--color-text)]">{d.title}</p>
                       <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
-                        {d.decision_date ?? "Undated"} · {d.owner ?? "Unassigned"}
+                        {d.decision_date ?? "Undated"} · {d.owner ?? "Unknown owner"}
                         {d.project ? ` · ${d.project}` : ""}
                       </p>
                     </li>

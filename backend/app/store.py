@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS decisions (
     owner TEXT,
     decision_date TEXT,
     project TEXT,
+    superseded_by INTEGER,
+    change_reason TEXT,
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS queries (
@@ -56,6 +58,11 @@ class Store:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.executescript(SCHEMA)
+        for col in ("superseded_by INTEGER", "change_reason TEXT"):
+            try:
+                self._conn.execute(f"ALTER TABLE decisions ADD COLUMN {col}")
+            except sqlite3.OperationalError:
+                pass
         self._lock = threading.Lock()
 
     def _rows(self, sql: str, args: tuple = ()) -> list[dict[str, Any]]:
@@ -99,7 +106,7 @@ class Store:
         return row
 
     # ---- decisions ----
-    def add_decisions(self, doc_id: str, decisions: list[dict]) -> None:
+    def add_decisions(self, doc_id: str, decisions: list[dict]) -> list[dict]:
         with self._lock:
             self._conn.execute("DELETE FROM decisions WHERE doc_id = ?", (doc_id,))
             for d in decisions:
@@ -109,6 +116,24 @@ class Store:
                     (doc_id, d.get("title") or d.get("decision", "")[:80], d.get("decision", ""),
                      d.get("rationale"), d.get("owner"), d.get("date"), d.get("project"), _now()),
                 )
+            self._conn.commit()
+            return [dict(r) for r in self._conn.execute(
+                "SELECT * FROM decisions WHERE doc_id = ? ORDER BY id", (doc_id,)
+            ).fetchall()]
+
+    def mark_superseded(self, links: list[dict]) -> None:
+        if not links:
+            return
+        with self._lock:
+            for link in links:
+                old_id = link.get("old_id")
+                new_id = link.get("new_id")
+                reason = link.get("reason")
+                if old_id is not None and new_id is not None:
+                    self._conn.execute(
+                        "UPDATE decisions SET superseded_by = ?, change_reason = ? WHERE id = ?",
+                        (int(new_id), str(reason) if reason is not None else None, int(old_id)),
+                    )
             self._conn.commit()
 
     def list_decisions(self, project: str | None = None) -> list[dict]:

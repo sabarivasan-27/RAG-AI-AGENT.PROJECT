@@ -13,20 +13,38 @@ import time
 from functools import partial
 from typing import Any
 
+import numpy as np
+
 from lightrag import LightRAG, QueryParam
 from lightrag.kg.shared_storage import initialize_pipeline_status
 from lightrag.llm.openai import openai_complete_if_cache, openai_embed
 from lightrag.utils import EmbeddingFunc
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, RateLimitError
 
 from app.config import settings
 
 MODES = ("mix", "hybrid", "local", "global", "naive")
 
 
+async def _with_backoff(call):
+    """Free/hackathon keys hit per-minute limits (429 "retry after 60 seconds"). Wait and try again."""
+    for attempt in range(5):
+        try:
+            return await call()
+        except RateLimitError:
+            if attempt == 4:
+                raise
+            await asyncio.sleep(15 * (attempt + 1))
+
+
+def _llm_extra() -> dict:
+    return {"reasoning_effort": settings.llm_reasoning_effort} if settings.llm_reasoning_effort else {}
+
+
 async def _llm(prompt: str, system_prompt: str | None = None, history_messages=None,
                keyword_extraction: bool = False, **kwargs: Any) -> str:
-    return await openai_complete_if_cache(
+    kwargs = {**_llm_extra(), **kwargs}
+    return await _with_backoff(lambda: openai_complete_if_cache(
         settings.llm_model,
         prompt,
         system_prompt=system_prompt,
@@ -35,10 +53,27 @@ async def _llm(prompt: str, system_prompt: str | None = None, history_messages=N
         base_url=settings.llm_base_url,
         api_key=settings.llm_api_key,
         **kwargs,
-    )
+    ))
+
+
+_local_model = None
+
+
+async def _local_embed(texts: list[str], **_: Any) -> np.ndarray:
+    """Small ONNX embedding model on the CPU (fastembed). Downloads ~130 MB once, then works offline."""
+    global _local_model
+    if _local_model is None:
+        from fastembed import TextEmbedding
+
+        _local_model = TextEmbedding(settings.embed_model)
+    vectors = await asyncio.to_thread(lambda: list(_local_model.embed(list(texts))))
+    return np.array(vectors, dtype=np.float32)
 
 
 def _embedding_func() -> EmbeddingFunc:
+    if settings.embed_provider == "local":
+        return EmbeddingFunc(embedding_dim=settings.embed_dim, max_token_size=512,
+                             model_name=settings.embed_model, func=_local_embed)
     return EmbeddingFunc(
         embedding_dim=settings.embed_dim,
         max_token_size=8192,
@@ -80,6 +115,9 @@ class Memory:
     # ---------- ingestion ----------
     async def insert(self, doc_id: str, text: str, file_path: str) -> None:
         async with self._ingest_lock:
+            # A failed earlier attempt stays in LightRAG and would be skipped as a duplicate; clear it first.
+            if await self.rag.doc_status.get_by_id(doc_id):
+                await self.rag.adelete_by_doc_id(doc_id)
             await self.rag.ainsert(text, ids=doc_id, file_paths=file_path)
             status = await self.rag.doc_status.get_by_id(doc_id)
             if status and str(status.get("status", "")).lower().endswith("failed"):
@@ -152,12 +190,13 @@ class Memory:
 
     # ---------- plain LLM helper (for extraction / insights / judging) ----------
     async def complete_json(self, system: str, user: str) -> dict:
-        resp = await self._client.chat.completions.create(
+        resp = await _with_backoff(lambda: self._client.chat.completions.create(
             model=settings.llm_model,
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
             response_format={"type": "json_object"},
             temperature=0,
-        )
+            **_llm_extra(),
+        ))
         return parse_json(resp.choices[0].message.content or "{}")
 
 

@@ -1,4 +1,4 @@
-import { Check, Copy, FileText, Plus, Send } from "lucide-react";
+import { Check, Copy, FileText, Mic, MicOff, Plus, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { api, type AskResult } from "../api";
@@ -14,24 +14,25 @@ import {
 } from "../components/ui";
 import { sampleAskFallback } from "../sampleFallback";
 
-interface Message {
-  role: "user" | "assistant";
-  content: string;
-  result?: AskResult;
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+  start: () => void;
+  stop: () => void;
 }
 
-const MODES = [
-  { id: "mix", label: "Smart (graph + text)" },
-  { id: "hybrid", label: "Graph only" },
-  { id: "naive", label: "Text search only" },
-];
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
-const SUGGESTED = [
-  "Why did we choose Razorpay?",
-  "What changed about the Pulse launch date?",
-  "Why did we move from MongoDB to PostgreSQL?",
-  "Who should I ask about security?",
-];
+function getSpeechRecognition(): SpeechRecognitionCtor | null {
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
 
 function linkCitations(text: string): string {
   return text.replace(/\[(\d+)\](?!\()/g, "[[$1]](#cite-$1)");
@@ -52,6 +53,25 @@ function sourceDateHint(filePath: string): string | null {
   return match ? match[1] : null;
 }
 
+interface Message {
+  role: "user" | "assistant";
+  content: string;
+  result?: AskResult;
+}
+
+const MODES = [
+  { id: "mix", label: "Smart (graph + text)" },
+  { id: "hybrid", label: "Graph only" },
+  { id: "naive", label: "Text search only" },
+];
+
+const SUGGESTED = [
+  "Why did we choose Razorpay?",
+  "What changed about the Pulse launch date?",
+  "Why did we move from MongoDB to PostgreSQL?",
+  "Who should I ask about security?",
+];
+
 export default function AskPage({ initialQuestion }: { initialQuestion?: string }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -62,10 +82,13 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
   const [selected, setSelected] = useState<AskResult | null>(null);
   const [highlightedRef, setHighlightedRef] = useState<string | null>(null);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [listening, setListening] = useState(false);
   const asked = useRef(false);
   const bottom = useRef<HTMLDivElement>(null);
   const sourceRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const highlightTimer = useRef<number | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const speechSupported = typeof window !== "undefined" && getSpeechRecognition() !== null;
 
   const focusSource = (refId: string) => {
     setHighlightedRef(refId);
@@ -76,9 +99,48 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
     });
   };
 
+  const copyAnswer = async (idx: number, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedIdx(idx);
+      window.setTimeout(() => setCopiedIdx((cur) => (cur === idx ? null : cur)), 2000);
+    } catch {
+      /* clipboard unavailable */
+    }
+  };
+
+  const toggleVoice = () => {
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const Ctor = getSpeechRecognition();
+    if (!Ctor) return;
+    const rec = new Ctor();
+    rec.lang = "en-US";
+    rec.interimResults = false;
+    rec.onresult = (e) => {
+      const transcript = e.results[0]?.[0]?.transcript ?? "";
+      if (transcript) setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+    };
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    recognitionRef.current = rec;
+    setListening(true);
+    rec.start();
+  };
+
+  const newChat = () => {
+    setMessages([]);
+    setSelected(null);
+    setError(null);
+    setHighlightedRef(null);
+  };
+
   const send = async (question: string) => {
     const trimmed = question.trim();
-    if (!trimmed || loading) return;
+    if (trimmed.length < 3 || loading) return;
     const history = messages.map((m) => ({ role: m.role, content: m.content })).slice(-6);
     setMessages((m) => [...m, { role: "user", content: trimmed }]);
     setInput("");
@@ -109,16 +171,6 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
 
   useEffect(() => bottom.current?.scrollIntoView({ behavior: "smooth" }), [messages, loading]);
 
-  const copyAnswer = async (idx: number, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedIdx(idx);
-      window.setTimeout(() => setCopiedIdx((cur) => (cur === idx ? null : cur)), 2000);
-    } catch {
-      /* clipboard unavailable */
-    }
-  };
-
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
       <div className="flex min-h-[78vh] flex-col">
@@ -128,15 +180,7 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
           action={
             <div className="flex flex-wrap items-center gap-2">
               {messages.length > 0 && (
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={() => {
-                    setMessages([]);
-                    setSelected(null);
-                    setError(null);
-                  }}
-                >
+                <Button variant="secondary" type="button" onClick={newChat}>
                   <Plus className="h-4 w-4" strokeWidth={1.5} /> New chat
                 </Button>
               )}
@@ -335,6 +379,22 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
               }
             }}
           />
+          {speechSupported && (
+            <Button
+              type="button"
+              variant="secondary"
+              className="h-[44px] px-3"
+              onClick={toggleVoice}
+              title={listening ? "Stop voice input" : "Ask by voice"}
+              aria-label={listening ? "Stop voice input" : "Ask by voice"}
+            >
+              {listening ? (
+                <MicOff className="h-4 w-4 text-[var(--color-danger)]" strokeWidth={1.5} />
+              ) : (
+                <Mic className="h-4 w-4" strokeWidth={1.5} />
+              )}
+            </Button>
+          )}
           <Button type="submit" loading={loading} className="h-[44px] px-5">
             <Send className="h-4 w-4" strokeWidth={1.5} /> Ask
           </Button>

@@ -45,6 +45,7 @@ export default function GraphPage({ initialLabel, navigate }: { initialLabel?: s
   const box = useRef<HTMLDivElement>(null);
   const fgRef = useRef<ForceGraphMethods | undefined>(undefined);
   const zoomed = useRef(false);
+  const lastClick = useRef<{ id: string; ts: number } | null>(null);
   const [size, setSize] = useState({ w: 800, h: 560 });
 
   const loadGraph = useCallback(async () => {
@@ -106,6 +107,18 @@ export default function GraphPage({ initialLabel, navigate }: { initialLabel?: s
   }, [selected, data]);
 
   const related = selected && data ? data.edges.filter((e) => e.source === selected.id || e.target === selected.id) : [];
+  const relatedByType = useMemo(() => {
+    if (!selected || !data) return [];
+    const nodeMap = new Map(data.nodes.map((n) => [n.id, n]));
+    const counts: Record<string, number> = {};
+    related.forEach((e) => {
+      const otherId = e.source === selected.id ? e.target : e.source;
+      const t = nodeMap.get(otherId)?.type || "entity";
+      counts[t] = (counts[t] ?? 0) + 1;
+    });
+    return Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  }, [selected, data, related]);
+
   const types = Array.from(new Set(data?.nodes.map((n) => n.type) ?? [])).filter(Boolean);
 
   const toggleType = (t: string) => {
@@ -178,8 +191,12 @@ export default function GraphPage({ initialLabel, navigate }: { initialLabel?: s
           {data && data.nodes.length === 0 && (
             <div className="p-6">
               <EmptyState
-                title="Add your first project"
-                hint="Upload a meeting transcript and the people, projects, and relationships show up here."
+                title={label === "*" ? "Add your first project" : `Nothing found for "${label}"`}
+                hint={
+                  label === "*"
+                    ? "Upload a meeting transcript and the people, projects, and relationships show up here."
+                    : "Click All to reset."
+                }
               />
             </div>
           )}
@@ -215,7 +232,18 @@ export default function GraphPage({ initialLabel, navigate }: { initialLabel?: s
                   fgRef.current?.zoomToFit(400);
                 }
               }}
-              onNodeClick={(n) => setSelected(n as GraphNode)}
+              onNodeClick={(n) => {
+                const node = n as GraphNode;
+                const now = Date.now();
+                if (lastClick.current && lastClick.current.id === node.id && now - lastClick.current.ts < 350) {
+                  setSearch(node.id);
+                  setLabel(node.id);
+                  lastClick.current = null;
+                  return;
+                }
+                lastClick.current = { id: node.id, ts: now };
+                setSelected(node);
+              }}
               nodeCanvasObjectMode={() => "after"}
               nodeCanvasObject={(n, ctx, scale) => {
                 const node = n as GraphNode & { x: number; y: number };
@@ -301,6 +329,15 @@ export default function GraphPage({ initialLabel, navigate }: { initialLabel?: s
                 <h3 className="mb-2 font-serif-heading text-sm font-medium text-[var(--color-text)]">
                   Connections ({related.length})
                 </h3>
+                {relatedByType.length > 0 && (
+                  <div className="mb-2.5 flex flex-wrap gap-1.5">
+                    {relatedByType.map(([t, count]) => (
+                      <Badge key={t}>
+                        {t}: {count}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
                 <ul className="space-y-2.5">
                   {related.map((e) => {
                     const other = e.source === selected.id ? e.target : e.source;

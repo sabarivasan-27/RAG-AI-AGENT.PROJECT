@@ -26,11 +26,23 @@ Question ──► LightRAG "mix" retrieval (graph + vectors) ──► LLM answ
 - **Backend:** Python 3.11+, FastAPI, [LightRAG](https://github.com/HKUDS/LightRAG) (graph RAG), SQLite. All data lives in
   `backend/data/` as files, so there is no database to install.
 - **Frontend:** React 19, Vite, TypeScript, Tailwind CSS 4, react-force-graph.
-- **AI:** any OpenAI-compatible API. The default is Google Gemini (free key). OpenAI and local Ollama also work.
+- **AI:** [Adaption AI](https://docs.adaptionlabs.ai) (`deepseek-v4-flash`) for answers, extraction and insights, through its
+  OpenAI-compatible API. Embeddings run locally (`BAAI/bge-small-en-v1.5` via fastembed), because Adaption has no
+  embeddings API. Gemini, OpenAI or Ollama also work; see `backend/.env.example`.
+
+## Measured result (demo company, 19 documents, 16 questions)
+
+| | OrgMemory | Keyword search |
+|---|---|---|
+| Correct answers (AI-judged) | **16 / 16 (100%)** | finds the right files in the top 3 only 62.5% of the time |
+| Questions that need 2+ documents | **100%** | 50% |
+| Time per answer | **7.5 s** | about 12.6 min to open and read files |
+| Answer cites a correct source | 94% | – |
 
 ## Run it locally (about 10 minutes)
 
-You need **Python 3.11+**, **Node 20+**, **git**, and a free Gemini key from <https://aistudio.google.com/apikey>.
+You need **Python 3.11+**, **Node 20+**, **git**, and an Adaption API key (`pt_live_…`) from
+<https://adaptionlabs.ai/app/settings?tab=api_keys>.
 
 ```bash
 git clone https://github.com/sabarivasan-27/RAG-AI-AGENT.PROJECT.git
@@ -45,7 +57,7 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate      macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env          # Windows: copy .env.example .env
-# open backend/.env and paste your key after LLM_API_KEY=
+# open backend/.env and paste your Adaption key after LLM_API_KEY=
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -57,8 +69,10 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:5173>, click **Load demo data**, wait about 1–2 minutes until all 11 documents show
-**ready** in the Library, then try Ask, Graph, Timeline, Insights and Impact.
+The first start downloads a small embedding model (~130 MB) once.
+
+Open <http://localhost:5173>, click **Load demo data**, wait about 4–5 minutes until all 19 documents show
+**ready** in the Library. If any show **failed**, click its Retry button, then try Ask, Graph, Timeline, Insights and Impact.
 
 API docs: <http://localhost:8000/docs>
 
@@ -67,8 +81,8 @@ API docs: <http://localhost:8000/docs>
 | Problem | Fix |
 |---|---|
 | Sidebar says "AI key missing or backend down" | Backend not running, or `LLM_API_KEY` empty in `backend/.env`. Restart uvicorn after editing `.env`. |
-| Documents show **failed** with `429` | Free-tier rate limit. Set `LLM_MAX_ASYNC=1` in `.env`, restart, delete the failed docs and load again. |
-| Changed `EMBED_MODEL` or `EMBED_DIM` | Stop the backend, delete `backend/data/`, start again and reload documents. |
+| Documents show **failed** with `429` | Adaption rate limit. Set `LLM_MAX_ASYNC=2` in `.env`, restart, then click **Retry** on the failed documents. |
+| Changed `EMBED_PROVIDER`, `EMBED_MODEL` or `EMBED_DIM` | Stop the backend, delete `backend/data/`, start again and reload documents. |
 | `npm run dev` shows errors about `/api` | Start the backend first, on port 8000. |
 
 ## Project layout
