@@ -1,5 +1,5 @@
 import { BarChart3, Brain, Clock, FolderOpen, Home, Lightbulb, MessageSquare, Network } from "lucide-react";
-import { useEffect, useState, type ComponentType } from "react";
+import { Component, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { api } from "./api";
 import AskPage from "./pages/AskPage";
 import GraphPage from "./pages/GraphPage";
@@ -8,6 +8,16 @@ import ImpactPage from "./pages/ImpactPage";
 import InsightsPage from "./pages/InsightsPage";
 import LibraryPage from "./pages/LibraryPage";
 import TimelinePage from "./pages/TimelinePage";
+import { ErrorBox } from "./components/ui";
+
+// Keeps one broken page from turning the whole app into a white screen during the demo.
+class PageBoundary extends Component<{ children: ReactNode }, { err: string | null }> {
+  state = { err: null as string | null };
+  static getDerivedStateFromError(e: Error) { return { err: e.message }; }
+  render() {
+    return this.state.err ? <ErrorBox error={`This page hit an error: ${this.state.err}. Reload the page.`} /> : this.props.children;
+  }
+}
 
 export type PageId = "home" | "ask" | "library" | "graph" | "timeline" | "insights" | "impact";
 export type Navigate = (page: PageId, arg?: string) => void;
@@ -32,11 +42,12 @@ function readHash(): { page: PageId; arg?: string } {
 export default function App() {
   const [route, setRoute] = useState(readHash);
   const [llmOk, setLlmOk] = useState<boolean | null>(null);
+  const [ai, setAi] = useState<{ provider?: string; model: string } | null>(null);
 
   useEffect(() => {
     const onHash = () => setRoute(readHash());
     window.addEventListener("hashchange", onHash);
-    api.health().then((h) => setLlmOk(h.llm_configured)).catch(() => setLlmOk(false));
+    api.health().then((h) => { setLlmOk(h.llm_configured); setAi(h); }).catch(() => setLlmOk(false));
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
@@ -68,11 +79,17 @@ export default function App() {
           ))}
         </nav>
         <div className="mt-auto rounded-lg border border-slate-800 p-3 text-xs text-slate-400">
-          {llmOk === null ? "Checking backend…" : llmOk ? "● AI connected" : "● AI key missing or backend down"}
+          {llmOk === null ? "Checking backend…" : llmOk ? (
+            <>
+              <p className="text-emerald-400">● AI connected</p>
+              {ai && <p className="mt-1 text-slate-500">Powered by {ai.provider ?? "AI"} · {ai.model}</p>}
+            </>
+          ) : "● AI key missing or backend down"}
         </div>
       </aside>
 
       <main className="min-w-0 flex-1 bg-gradient-to-b from-slate-900 to-slate-950 p-8">
+        <PageBoundary key={route.page}>
         {route.page === "home" && <HomePage navigate={navigate} />}
         {route.page === "ask" && <AskPage initialQuestion={route.arg} />}
         {route.page === "library" && <LibraryPage />}
@@ -80,6 +97,7 @@ export default function App() {
         {route.page === "timeline" && <TimelinePage navigate={navigate} />}
         {route.page === "insights" && <InsightsPage navigate={navigate} />}
         {route.page === "impact" && <ImpactPage />}
+        </PageBoundary>
       </main>
     </div>
   );

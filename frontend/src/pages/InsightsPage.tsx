@@ -23,7 +23,7 @@ export default function InsightsPage({ navigate }: { navigate: Navigate }) {
 
   useEffect(() => {
     api.stats().then(setStats).catch(() => undefined);
-    api.expertise().then(setExperts).catch((e) => setError(e.message));
+    api.expertise().then(setExperts).catch((e) => { setError(e.message); setExperts([]); });
   }, []);
 
   const generate = async () => {

@@ -17,7 +17,7 @@ export default function LibraryPage() {
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<SourceType | "all">("all");
 
-  const retryDoc = (api as unknown as { retryDocument?: (id: string) => Promise<unknown> }).retryDocument;
+  const retryDoc = api.retryDocument;
 
   const filteredDocs = docs.filter((d) => {
     if (typeFilter !== "all" && d.source_type !== typeFilter) return false;
@@ -29,7 +29,7 @@ export default function LibraryPage() {
     );
   });
 
-  const refresh = () => api.documents().then(setDocs).catch((e) => setError(e.message));
+  const refresh = () => api.documents().then((d) => { setDocs(d); setError(null); }).catch((e) => setError(e.message));
   useEffect(() => {
     refresh();
     const t = setInterval(refresh, 4000);
@@ -175,7 +175,7 @@ export default function LibraryPage() {
                   </tr>
                 ) : filteredDocs.map((d) => (
                   <tr key={d.id} className="border-b border-slate-800/60 hover:bg-slate-900">
-                    <td className="cursor-pointer p-3 text-slate-100" onClick={() => api.document(d.id).then(setOpen)}>
+                    <td className="cursor-pointer p-3 text-slate-100" onClick={() => api.document(d.id).then(setOpen).catch((e) => setError(e.message))}>
                       {d.title}
                       {d.summary && <p className="mt-1 line-clamp-1 text-xs text-slate-500">{d.summary}</p>}
                     </td>

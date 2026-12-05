@@ -19,7 +19,7 @@ export default function HomePage({ navigate }: { navigate: Navigate }) {
   const [error, setError] = useState<string | null>(null);
 
   const refresh = () => {
-    api.stats().then(setStats).catch((e) => setError(e.message));
+    api.stats().then((s) => { setStats(s); setError(null); }).catch((e) => setError(e.message));
     api.decisions().then((d) => setDecisions(d.slice(-5).reverse())).catch(() => undefined);
   };
 
@@ -85,7 +85,7 @@ export default function HomePage({ navigate }: { navigate: Navigate }) {
         <div className="space-y-6">
           <EmptyState
             title="Memory is empty"
-            hint="Load the demo company (11 meetings, emails, chats and reports) or upload your own files in the Library."
+            hint="Load the demo company (19 meetings, emails, chats and reports) or upload your own files in the Library."
             action={<Button onClick={loadDemo} loading={loading}><Sparkles className="h-4 w-4" /> Load demo data</Button>}
           />
           <Card>

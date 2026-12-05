@@ -138,7 +138,7 @@ const json = (body: unknown): RequestInit => ({
 });
 
 export const api = {
-  health: () => request<{ ok: boolean; llm_configured: boolean; model: string }>("/health"),
+  health: () => request<{ ok: boolean; llm_configured: boolean; model: string; provider?: string }>("/health"),
   stats: () => request<Stats>("/stats"),
 
   documents: () => request<Doc[]>("/documents"),

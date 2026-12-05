@@ -127,7 +127,7 @@ export default function GraphPage({ initialLabel, navigate }: { initialLabel?: s
         <div ref={box} className="relative h-[72vh] overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
           {!data && <div className="p-6"><Spinner label="Loading graph…" /></div>}
           {data && data.nodes.length === 0 && (
-            <div className="p-6"><EmptyState title="The graph is empty" hint="Add documents in the Library first." /></div>
+            <div className="p-6"><EmptyState title={label === "*" ? "The graph is empty" : `Nothing found for "${label}"`} hint={label === "*" ? "Add documents in the Library first." : "Click All to reset."} /></div>
           )}
           {data && data.nodes.length > 0 && (
             <ForceGraph2D
