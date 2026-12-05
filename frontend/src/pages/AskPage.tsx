@@ -1,8 +1,18 @@
-import { FileText, Send } from "lucide-react";
+import { Check, Copy, FileText, Plus, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { api, type AskResult } from "../api";
-import { Button, Card, ErrorBox, PageHeader, Spinner, inputClass } from "../components/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorBanner,
+  PageHeader,
+  Skeleton,
+  inputClass,
+} from "../components/ui";
+import { sampleAskFallback } from "../sampleFallback";
 
 interface Message {
   role: "user" | "assistant";
@@ -16,29 +26,74 @@ const MODES = [
   { id: "naive", label: "Text search only" },
 ];
 
+const SUGGESTED = [
+  "Why did we choose Razorpay?",
+  "What changed about the Pulse launch date?",
+  "Why did we move from MongoDB to PostgreSQL?",
+  "Who should I ask about security?",
+];
+
+function linkCitations(text: string): string {
+  return text.replace(/\[(\d+)\](?!\()/g, "[[$1]](#cite-$1)");
+}
+
+function sourceTypeHint(filePath: string): string {
+  const lower = filePath.toLowerCase();
+  if (lower.includes("meeting") || lower.includes("retro")) return "meeting";
+  if (lower.endsWith(".eml") || lower.includes("email")) return "email";
+  if (lower.endsWith(".json") || lower.includes("slack")) return "chat";
+  if (lower.includes("report")) return "report";
+  if (lower.includes("adr")) return "decision";
+  return "doc";
+}
+
+function sourceDateHint(filePath: string): string | null {
+  const match = filePath.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : null;
+}
+
 export default function AskPage({ initialQuestion }: { initialQuestion?: string }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [mode, setMode] = useState("mix");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastQuestion, setLastQuestion] = useState<string | null>(null);
   const [selected, setSelected] = useState<AskResult | null>(null);
+  const [highlightedRef, setHighlightedRef] = useState<string | null>(null);
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const asked = useRef(false);
   const bottom = useRef<HTMLDivElement>(null);
+  const sourceRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const highlightTimer = useRef<number | null>(null);
+
+  const focusSource = (refId: string) => {
+    setHighlightedRef(refId);
+    if (highlightTimer.current) window.clearTimeout(highlightTimer.current);
+    highlightTimer.current = window.setTimeout(() => setHighlightedRef(null), 2000);
+    window.requestAnimationFrame(() => {
+      sourceRefs.current[refId]?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  };
 
   const send = async (question: string) => {
-    if (!question.trim() || loading) return;
+    const trimmed = question.trim();
+    if (!trimmed || loading) return;
     const history = messages.map((m) => ({ role: m.role, content: m.content })).slice(-6);
-    setMessages((m) => [...m, { role: "user", content: question }]);
+    setMessages((m) => [...m, { role: "user", content: trimmed }]);
     setInput("");
+    setLastQuestion(trimmed);
     setLoading(true);
     setError(null);
     try {
-      const result = await api.ask(question, mode, history);
+      const result = await api.ask(trimmed, mode, history);
       setMessages((m) => [...m, { role: "assistant", content: result.answer, result }]);
       setSelected(result);
     } catch (e) {
       setError((e as Error).message);
+      const fallback = sampleAskFallback(trimmed);
+      setMessages((m) => [...m, { role: "assistant", content: fallback.answer, result: fallback }]);
+      setSelected(fallback);
     } finally {
       setLoading(false);
     }
@@ -54,75 +109,293 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
 
   useEffect(() => bottom.current?.scrollIntoView({ behavior: "smooth" }), [messages, loading]);
 
+  const copyAnswer = async (idx: number, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedIdx(idx);
+      window.setTimeout(() => setCopiedIdx((cur) => (cur === idx ? null : cur)), 2000);
+    } catch {
+      /* clipboard unavailable */
+    }
+  };
+
   return (
-    <div className="mx-auto grid max-w-7xl gap-6 lg:grid-cols-[1fr_360px]">
-      <div className="flex min-h-[80vh] flex-col">
+    <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+      <div className="flex min-h-[78vh] flex-col">
         <PageHeader
           title="Ask Memory"
-          subtitle="Answers come only from your organisation's documents, with sources."
+          subtitle="Answers come from your team's documents, with clickable sources."
           action={
-            <select className={`${inputClass} w-auto`} value={mode} onChange={(e) => setMode(e.target.value)}>
-              {MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              {messages.length > 0 && (
+                <Button
+                  variant="secondary"
+                  type="button"
+                  onClick={() => {
+                    setMessages([]);
+                    setSelected(null);
+                    setError(null);
+                  }}
+                >
+                  <Plus className="h-4 w-4" strokeWidth={1.5} /> New chat
+                </Button>
+              )}
+              <select
+                aria-label="Search mode"
+                className={`${inputClass} w-auto`}
+                value={mode}
+                onChange={(e) => setMode(e.target.value)}
+              >
+                {MODES.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           }
         />
-        <div className="flex-1 space-y-4 overflow-y-auto">
+
+        <ErrorBanner
+          error={error}
+          onRetry={lastQuestion ? () => send(lastQuestion) : undefined}
+          fallbackNote="Showing a sample answer from local team notes."
+        />
+
+        <div className="flex-1 space-y-4 overflow-y-auto pb-4">
           {messages.length === 0 && (
-            <p className="text-sm text-slate-400">Try: "Why did we choose Razorpay?" or "What changed about the launch date?"</p>
+            <EmptyState
+              title="Start a conversation with your team's memory"
+              hint="Ask about a past decision, a project trade-off, or who owns a system."
+              action={
+                <div className="mt-2 flex flex-wrap justify-center gap-2">
+                  {SUGGESTED.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => send(q)}
+                      className="rounded-full border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-1.5 text-xs text-[var(--color-text)] transition-colors hover:border-[var(--color-accent)] hover:bg-[var(--color-accent-soft)]"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+              }
+            />
           )}
+
           {messages.map((m, i) => (
             <div key={i} className={m.role === "user" ? "flex justify-end" : ""}>
               {m.role === "user" ? (
-                <div className="max-w-xl rounded-2xl bg-indigo-500 px-4 py-2 text-sm text-white">{m.content}</div>
+                <div className="max-w-xl rounded-[10px] bg-[var(--color-accent)] px-4 py-2.5 text-sm text-white">
+                  {m.content}
+                </div>
               ) : (
-                <Card className="cursor-pointer hover:border-slate-700" >
-                  <div className="prose-answer text-sm text-slate-200" onClick={() => m.result && setSelected(m.result)}>
-                    <Markdown>{m.content}</Markdown>
+                <Card
+                  className="cursor-pointer transition-colors hover:border-[var(--color-border-strong)]"
+                  onClick={() => m.result && setSelected(m.result)}
+                >
+                  <div className="prose-answer text-sm">
+                    <Markdown
+                      components={{
+                        a: ({ href, children }) => {
+                          if (href?.startsWith("#cite-")) {
+                            const refId = href.slice(6);
+                            return (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (m.result) setSelected(m.result);
+                                  focusSource(refId);
+                                }}
+                                className="mx-0.5 inline-flex items-center rounded-full border border-[#E9C9BA] bg-[var(--color-accent-soft)] px-2 py-0.5 text-xs font-medium text-[var(--color-accent-text)] hover:border-[var(--color-accent)]"
+                              >
+                                {children}
+                              </button>
+                            );
+                          }
+                          return (
+                            <a href={href} target="_blank" rel="noreferrer" className="text-[var(--color-accent-text)] underline">
+                              {children}
+                            </a>
+                          );
+                        },
+                      }}
+                    >
+                      {linkCitations(m.content)}
+                    </Markdown>
                   </div>
-                  {m.result && (
-                    <p className="mt-3 text-xs text-slate-500">
-                      {m.result.references.length} sources · {(m.result.latency_ms / 1000).toFixed(1)}s · mode {m.result.mode}
-                    </p>
+
+                  {m.result && m.result.references.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[var(--color-border)] pt-3">
+                      {m.result.references.map((r) => {
+                        const kind = sourceTypeHint(r.file_path);
+                        const date = sourceDateHint(r.file_path);
+                        return (
+                          <button
+                            key={r.reference_id}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (m.result) setSelected(m.result);
+                              focusSource(r.reference_id);
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-bg)] px-2.5 py-1 text-xs text-[var(--color-text)] transition-colors hover:border-[var(--color-accent)] hover:bg-[var(--color-accent-soft)]"
+                          >
+                            <span className="font-medium text-[var(--color-accent-text)]">[{r.reference_id}]</span>
+                            <span className="capitalize text-[var(--color-text-muted)]">{kind}</span>
+                            {date && <span className="text-[var(--color-text-muted)]">· {date}</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    {m.result ? (
+                      <p className="text-xs text-[var(--color-text-muted)]">
+                        {m.result.references.length} sources · {(m.result.latency_ms / 1000).toFixed(1)}s · {m.result.mode}
+                      </p>
+                    ) : (
+                      <span />
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        copyAnswer(i, m.content);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--color-border)] px-2.5 py-1 text-xs text-[var(--color-text-muted)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text)]"
+                    >
+                      {copiedIdx === i ? (
+                        <Check className="h-3.5 w-3.5 text-[var(--color-success)]" strokeWidth={1.5} />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      )}
+                      {copiedIdx === i ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+
+                  {m.result && m.result.entities.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {m.result.entities.slice(0, 3).map((e) => {
+                        const followUp = `Tell me more about ${e.name}`;
+                        return (
+                          <button
+                            key={e.name}
+                            type="button"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              send(followUp);
+                            }}
+                            className="rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1 text-xs text-[var(--color-text-muted)] hover:border-[var(--color-accent)] hover:text-[var(--color-text)]"
+                          >
+                            {followUp}
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
                 </Card>
               )}
             </div>
           ))}
-          {loading && <Spinner label="Searching memory…" />}
-          <ErrorBox error={error} />
+
+          {loading && (
+            <Card>
+              <div className="space-y-2.5">
+                <Skeleton className="h-4 w-5/6" />
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-2/3" />
+              </div>
+            </Card>
+          )}
           <div ref={bottom} />
         </div>
-        <form className="mt-4 flex gap-3" onSubmit={(e) => { e.preventDefault(); send(input); }}>
-          <input className={inputClass} placeholder="Ask a question…" value={input} onChange={(e) => setInput(e.target.value)} />
-          <Button type="submit" loading={loading}><Send className="h-4 w-4" /></Button>
+
+        <form
+          className="mt-2 flex items-end gap-3 border-t border-[var(--color-border)] pt-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(input);
+          }}
+        >
+          <textarea
+            rows={1}
+            aria-label="Ask a question"
+            className={`${inputClass} min-h-[44px] resize-none py-2.5`}
+            placeholder="Ask a question… (Enter to send, Shift+Enter for new line)"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                send(input);
+              }
+            }}
+          />
+          <Button type="submit" loading={loading} className="h-[44px] px-5">
+            <Send className="h-4 w-4" strokeWidth={1.5} /> Ask
+          </Button>
         </form>
       </div>
 
-      <aside className="space-y-4 lg:sticky lg:top-8 lg:h-[85vh] lg:overflow-y-auto">
-        <h2 className="font-medium text-white">Sources</h2>
-        {!selected && <p className="text-sm text-slate-400">Sources for the selected answer appear here.</p>}
-        {selected?.references.map((r) => (
-          <Card key={r.reference_id} className="p-3">
-            <p className="flex items-center gap-2 text-sm text-slate-100">
-              <FileText className="h-4 w-4 text-indigo-300" /> [{r.reference_id}] {r.file_path}
+      <aside className="space-y-4 lg:sticky lg:top-8 lg:h-[82vh] lg:overflow-y-auto">
+        <h2 className="font-serif-heading text-lg font-semibold text-[var(--color-text)]">Sources</h2>
+        {!selected && (
+          <Card>
+            <p className="text-sm text-[var(--color-text-muted)]">
+              Click any answer or citation chip to inspect its source documents.
             </p>
-            {selected.chunks.filter((c) => c.file_path === r.file_path).slice(0, 1).map((c, i) => (
-              <p key={i} className="mt-2 line-clamp-5 text-xs text-slate-400">{c.content}</p>
-            ))}
           </Card>
-        ))}
+        )}
+        {selected?.references.map((r) => {
+          const isHighlighted = highlightedRef === r.reference_id;
+          return (
+            <div
+              key={r.reference_id}
+              ref={(el) => {
+                sourceRefs.current[r.reference_id] = el;
+              }}
+            >
+              <Card
+                className={`p-4 transition-colors ${
+                  isHighlighted ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/40" : ""
+                }`}
+              >
+                <p className="flex items-center gap-2 text-sm font-medium text-[var(--color-text)]">
+                  <FileText className="h-4 w-4 shrink-0 text-[var(--color-accent)]" strokeWidth={1.5} />
+                  <span>
+                    [{r.reference_id}] {r.file_path}
+                  </span>
+                </p>
+                {selected.chunks
+                  .filter((c) => c.file_path === r.file_path)
+                  .slice(0, 1)
+                  .map((c, i) => (
+                    <p key={i} className="mt-2 line-clamp-5 text-xs leading-relaxed text-[var(--color-text-muted)]">
+                      {c.content}
+                    </p>
+                  ))}
+              </Card>
+            </div>
+          );
+        })}
+
         {selected && selected.entities.length > 0 && (
-          <>
-            <h2 className="pt-2 font-medium text-white">Related people & topics</h2>
-            <div className="flex flex-wrap gap-2">
+          <Card className="p-4">
+            <h3 className="mb-2.5 font-serif-heading text-base font-medium text-[var(--color-text)]">
+              Related people &amp; topics
+            </h3>
+            <div className="flex flex-wrap gap-1.5">
               {selected.entities.map((e) => (
-                <span key={e.name} title={e.description}
-                  className="rounded-full border border-slate-700 px-2 py-0.5 text-xs text-slate-300">
-                  {e.name}
+                <span key={e.name} title={e.description}>
+                  <Badge>{e.name}</Badge>
                 </span>
               ))}
             </div>
-          </>
+          </Card>
         )}
       </aside>
     </div>

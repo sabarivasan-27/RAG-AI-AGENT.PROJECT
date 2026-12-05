@@ -1,7 +1,17 @@
 import { Check, Play, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, type EvalState } from "../api";
-import { Button, Card, ErrorBox, PageHeader, Spinner, Stat } from "../components/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorBanner,
+  PageHeader,
+  Skeleton,
+  StatCard,
+} from "../components/ui";
+import { SAMPLE_EVAL } from "../sampleFallback";
 
 const pct = (v: number | null | undefined) => (v == null ? "–" : `${Math.round(v * 100)}%`);
 
@@ -9,15 +19,26 @@ export default function ImpactPage() {
   const [state, setState] = useState<EvalState | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = () => api.evalState().then(setState).catch((e) => setError(e.message));
+  const refresh = useCallback(async () => {
+    try {
+      const res = await api.evalState();
+      setState(res);
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+      setState((prev) => prev ?? SAMPLE_EVAL);
+    }
+  }, []);
+
   useEffect(() => {
     refresh();
-  }, []);
+  }, [refresh]);
+
   useEffect(() => {
     if (!state?.running) return;
     const t = setInterval(refresh, 3000);
     return () => clearInterval(t);
-  }, [state?.running]);
+  }, [state?.running, refresh]);
 
   const start = async () => {
     setError(null);
@@ -33,50 +54,131 @@ export default function ImpactPage() {
   const s = r?.summary;
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div>
       <PageHeader
         title="Impact"
-        subtitle="Measured on 12 real questions about the demo company: OrgMemory vs. searching files by keyword."
-        action={<Button onClick={start} loading={state?.running}><Play className="h-4 w-4" /> Run benchmark</Button>}
+        subtitle="Measured on real questions about your team's documents: OrgMemory vs. searching files by keyword."
+        action={
+          <Button onClick={start} loading={state?.running}>
+            <Play className="h-4 w-4" strokeWidth={1.5} /> Run benchmark
+          </Button>
+        }
       />
-      <ErrorBox error={error || state?.error} />
-      {state?.running && <Spinner label="Asking every question and grading the answers…" />}
-      {!r && !state?.running && (
-        <Card><p className="text-sm text-slate-400">Load the demo data, then click "Run benchmark".</p></Card>
+
+      <ErrorBanner
+        error={error || state?.error}
+        onRetry={refresh}
+        fallbackNote="Showing sample benchmark results below."
+      />
+
+      {!state && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Skeleton className="h-28 w-full" />
+          <Skeleton className="h-28 w-full" />
+          <Skeleton className="h-28 w-full" />
+          <Skeleton className="h-28 w-full" />
+        </div>
       )}
 
-      {s && (
+      {state?.running && (
+        <Card className="mb-6 space-y-2.5">
+          <p className="text-sm font-medium text-[var(--color-text)]">
+            Asking every question and grading the answers…
+          </p>
+          <Skeleton className="h-4 w-2/3" />
+          <Skeleton className="h-4 w-1/2" />
+        </Card>
+      )}
+
+      {state && !r && !state.running && (
+        <EmptyState
+          title="No benchmark results yet"
+          hint="Load your documents in the Library, then click Run benchmark to compare OrgMemory against keyword search."
+          action={
+            <Button onClick={start}>
+              <Play className="h-4 w-4" strokeWidth={1.5} /> Run benchmark
+            </Button>
+          }
+        />
+      )}
+
+      {s && r && (
         <>
-          <div className="mb-6 mt-4 grid grid-cols-2 gap-4 md:grid-cols-4">
-            <Stat label="Correct answers (OrgMemory)" value={pct(s.memory_accuracy)} hint="graded by an AI judge" />
-            <Stat label="Right file in top 3 (keyword search)" value={pct(s.keyword_top3_hit)} hint="and you still have to read it" />
-            <Stat label="Time per answer" value={`${s.avg_memory_seconds}s`} hint={`vs ~${s.avg_manual_minutes} min reading files`} />
-            <Stat label="Multi-document questions" value={pct(s.multi_hop_memory_accuracy)}
-              hint={`keyword search: ${pct(s.multi_hop_keyword_top3_hit)}`} />
+          <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              label="Correct answers (OrgMemory)"
+              value={pct(s.memory_accuracy)}
+              hint="Graded by an AI judge"
+            />
+            <StatCard
+              label="Right file in top 3 (keyword)"
+              value={pct(s.keyword_top3_hit)}
+              hint="And you still have to read it"
+            />
+            <StatCard
+              label="Time per answer"
+              value={`${s.avg_memory_seconds}s`}
+              hint={`vs ~${s.avg_manual_minutes} min reading files`}
+            />
+            <StatCard
+              label="Multi-document questions"
+              value={pct(s.multi_hop_memory_accuracy)}
+              hint={`Keyword search: ${pct(s.multi_hop_keyword_top3_hit)}`}
+            />
           </div>
 
-          <Card className="p-0">
+          <Card className="overflow-x-auto p-0">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-800 text-xs uppercase text-slate-500">
-                <tr><th className="p-3">Question</th><th>OrgMemory</th><th>Keyword top 3</th><th>Time</th></tr>
+              <thead className="border-b border-[var(--color-border)] bg-[var(--color-bg)] text-xs font-medium text-[var(--color-text-muted)]">
+                <tr>
+                  <th className="p-3.5">Question</th>
+                  <th className="p-3.5">OrgMemory</th>
+                  <th className="p-3.5">Keyword top 3</th>
+                  <th className="p-3.5">Time</th>
+                </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-[var(--color-border)]">
                 {r.rows.map((row) => (
-                  <tr key={row.question} className="border-b border-slate-800/60 align-top">
-                    <td className="p-3">
-                      <p className="text-slate-100">{row.question}</p>
-                      <p className="mt-1 text-xs text-slate-500">Expected: {row.expected}</p>
-                      {row.error && <p className="mt-1 text-xs text-rose-300">{row.error}</p>}
+                  <tr key={row.question} className="align-top hover:bg-[var(--color-bg)]">
+                    <td className="p-3.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-medium text-[var(--color-text)]">{row.question}</p>
+                        <Badge>{row.type}</Badge>
+                      </div>
+                      <p className="mt-1 text-xs text-[var(--color-text-muted)]">Expected: {row.expected}</p>
+                      {row.error && <p className="mt-1 text-xs text-[var(--color-danger)]">{row.error}</p>}
                     </td>
-                    <td className="py-3">{row.memory_correct ? <Check className="h-4 w-4 text-emerald-400" /> : <X className="h-4 w-4 text-rose-400" />}</td>
-                    <td className="py-3">{row.keyword_top3_hit ? <Check className="h-4 w-4 text-emerald-400" /> : <X className="h-4 w-4 text-rose-400" />}</td>
-                    <td className="py-3 pr-3 text-slate-400">{row.memory_seconds}s</td>
+                    <td className="p-3.5">
+                      {row.memory_correct ? (
+                        <Badge tone="success">
+                          <Check className="h-3.5 w-3.5" strokeWidth={1.5} /> Correct
+                        </Badge>
+                      ) : (
+                        <Badge tone="danger">
+                          <X className="h-3.5 w-3.5" strokeWidth={1.5} /> Missed
+                        </Badge>
+                      )}
+                    </td>
+                    <td className="p-3.5">
+                      {row.keyword_top3_hit ? (
+                        <Badge tone="success">
+                          <Check className="h-3.5 w-3.5" strokeWidth={1.5} /> Hit
+                        </Badge>
+                      ) : (
+                        <Badge tone="danger">
+                          <X className="h-3.5 w-3.5" strokeWidth={1.5} /> Miss
+                        </Badge>
+                      )}
+                    </td>
+                    <td className="p-3.5 text-[var(--color-text-muted)]">{row.memory_seconds}s</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </Card>
-          <p className="mt-3 text-xs text-slate-500">Last run {r.ran_at}. Manual time assumes 3 minutes per file opened until the right one is found.</p>
+          <p className="mt-3 text-xs text-[var(--color-text-muted)]">
+            Last run: {r.ran_at}. Manual time assumes 3 minutes per file opened until the right one is found.
+          </p>
         </>
       )}
     </div>

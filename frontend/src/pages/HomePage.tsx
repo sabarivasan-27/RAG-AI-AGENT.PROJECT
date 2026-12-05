@@ -1,8 +1,20 @@
 import { Search, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Decision, type Stats } from "../api";
 import type { Navigate } from "../App";
-import { Button, Card, EmptyState, ErrorBox, PageHeader, SourceBadge, Stat, inputClass } from "../components/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorBanner,
+  PageHeader,
+  Skeleton,
+  SourceBadge,
+  StatCard,
+  inputClass,
+} from "../components/ui";
+import { SAMPLE_DECISIONS, SAMPLE_STATS } from "../sampleFallback";
 
 const EXAMPLES = [
   "Why did we move from MongoDB to PostgreSQL?",
@@ -13,68 +25,110 @@ const EXAMPLES = [
 
 export default function HomePage({ navigate }: { navigate: Navigate }) {
   const [stats, setStats] = useState<Stats | null>(null);
-  const [decisions, setDecisions] = useState<Decision[]>([]);
+  const [decisions, setDecisions] = useState<Decision[] | null>(null);
   const [question, setQuestion] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [demoLoading, setDemoLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
-  const refresh = () => {
-    api.stats().then(setStats).catch((e) => setError(e.message));
-    api.decisions().then((d) => setDecisions(d.slice(-5).reverse())).catch(() => undefined);
-  };
-
-  useEffect(() => {
-    refresh();
-    const t = setInterval(refresh, 5000); // keeps counts live while documents are processing
-    return () => clearInterval(t);
-  }, []);
-
-  const loadDemo = async () => {
-    setLoading(true);
-    setError(null);
+  const refresh = useCallback(async () => {
     try {
-      await api.loadDemo();
-      refresh();
+      const [s, d] = await Promise.all([api.stats(), api.decisions()]);
+      setStats(s);
+      setDecisions(d.slice(-5).reverse());
+      setError(null);
     } catch (e) {
       setError((e as Error).message);
+      setStats((prev) => prev ?? SAMPLE_STATS);
+      setDecisions((prev) => prev ?? SAMPLE_DECISIONS);
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    const t = setInterval(refresh, 5000);
+    return () => clearInterval(t);
+  }, [refresh]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "/" && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const loadDemo = async () => {
+    setDemoLoading(true);
+    setError(null);
+    try {
+      await api.loadDemo();
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setDemoLoading(false);
+    }
   };
 
-  const empty = stats && stats.documents === 0 && stats.processing === 0;
+  const empty = !loading && !error && stats && stats.documents === 0 && stats.processing === 0;
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div>
       <PageHeader
-        title="Your organisation's living memory"
-        subtitle="Meetings, emails, chats and documents in one searchable memory that remembers decisions and why they were made."
+        hero
+        title="Ask what your team already knows"
+        subtitle="Meetings, emails, and docs in one place, with the reasons behind every decision."
       />
-      <ErrorBox error={error} />
 
-      <Card className="mb-6">
+      <ErrorBanner
+        error={error}
+        onRetry={refresh}
+        fallbackNote="Showing sample team memory below so you can still explore."
+      />
+
+      {/* Hero Ask Memory card */}
+      <Card className="mb-6 p-6">
         <form
-          className="flex gap-3"
+          className="flex flex-col gap-3 sm:flex-row"
           onSubmit={(e) => {
             e.preventDefault();
             if (question.trim()) navigate("ask", question.trim());
           }}
         >
           <div className="relative flex-1">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+            <Search
+              className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-[var(--color-text-muted)]"
+              strokeWidth={1.5}
+            />
             <input
-              className={`${inputClass} pl-9`}
-              placeholder="Ask anything your organisation knows…"
+              ref={searchRef}
+              aria-label="Ask what your team already knows"
+              className={`${inputClass} h-12 pl-11 pr-10 text-base`}
+              placeholder="Ask about a decision, project, or person… (press /)"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
             />
           </div>
-          <Button type="submit">Ask</Button>
+          <Button type="submit" className="h-12 px-6 text-base">
+            Ask
+          </Button>
         </form>
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-[var(--color-text-muted)]">Try asking:</span>
           {EXAMPLES.map((q) => (
-            <button key={q} onClick={() => navigate("ask", q)}
-              className="rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-300 hover:border-indigo-400">
+            <button
+              key={q}
+              type="button"
+              onClick={() => navigate("ask", q)}
+              className="rounded-full border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-1.5 text-xs text-[var(--color-text)] transition-colors hover:border-[var(--color-accent)] hover:bg-[var(--color-accent-soft)]"
+            >
               {q}
             </button>
           ))}
@@ -83,44 +137,108 @@ export default function HomePage({ navigate }: { navigate: Navigate }) {
 
       {empty ? (
         <EmptyState
-          title="Memory is empty"
-          hint="Load the demo company (11 meetings, emails, chats and reports) or upload your own files in the Library."
-          action={<Button onClick={loadDemo} loading={loading}><Sparkles className="h-4 w-4" /> Load demo data</Button>}
+          title="Add your first project"
+          hint="Upload a meeting transcript and the decisions show up here. Or load the sample Nimbus Labs workspace to try it out."
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button onClick={loadDemo} loading={demoLoading}>
+                <Sparkles className="h-4 w-4" strokeWidth={1.5} /> Load sample workspace
+              </Button>
+              <Button variant="secondary" onClick={() => navigate("library")}>
+                Go to Library
+              </Button>
+            </div>
+          }
         />
       ) : (
         <>
-          <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
-            <Stat label="Documents in memory" value={stats?.documents ?? "–"}
-              hint={stats?.processing ? `${stats.processing} still processing…` : undefined} />
-            <Stat label="Decisions captured" value={stats?.decisions ?? "–"} />
-            <Stat label="Questions answered" value={stats?.queries ?? "–"} />
-            <Stat label="Avg answer time" value={stats ? `${(stats.avg_latency_ms / 1000).toFixed(1)}s` : "–"} />
+          <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              loading={loading && !stats}
+              label="Documents in memory"
+              value={stats?.documents ?? "–"}
+              hint={stats?.processing ? `${stats.processing} still reading…` : undefined}
+            />
+            <StatCard loading={loading && !stats} label="Decisions captured" value={stats?.decisions ?? "–"} />
+            <StatCard loading={loading && !stats} label="Questions answered" value={stats?.queries ?? "–"} />
+            <StatCard
+              loading={loading && !stats}
+              label="Avg answer time"
+              value={stats ? `${(stats.avg_latency_ms / 1000).toFixed(1)}s` : "–"}
+            />
           </div>
-          <div className="grid gap-6 md:grid-cols-2">
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <Card>
-              <h2 className="mb-3 font-medium text-white">Latest decisions</h2>
-              {decisions.length === 0 && <p className="text-sm text-slate-400">No decisions captured yet.</p>}
-              <ul className="space-y-3">
-                {decisions.map((d) => (
-                  <li key={d.id} className="text-sm">
-                    <p className="text-slate-100">{d.title}</p>
-                    <p className="text-xs text-slate-500">{d.decision_date ?? "undated"} · {d.owner ?? "unknown owner"}</p>
-                  </li>
-                ))}
-              </ul>
-              <Button variant="ghost" className="mt-3 px-0" onClick={() => navigate("timeline")}>Open timeline →</Button>
-            </Card>
-            <Card>
-              <h2 className="mb-3 font-medium text-white">What's in memory</h2>
-              <div className="flex flex-wrap gap-2">
-                {stats?.by_source.map((s) => (
-                  <span key={s.source_type} className="flex items-center gap-2 text-sm">
-                    <SourceBadge type={s.source_type} /> {s.n}
-                  </span>
-                ))}
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="font-serif-heading text-lg font-semibold text-[var(--color-text)]">
+                  Recent decisions
+                </h2>
+                <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => navigate("timeline")}>
+                  View timeline →
+                </Button>
               </div>
-              <p className="mt-4 text-sm text-slate-400">Projects: {stats?.projects.join(", ") || "none yet"}</p>
-              <Button variant="ghost" className="mt-3 px-0" onClick={() => navigate("graph")}>Explore the knowledge graph →</Button>
+              {loading && !decisions ? (
+                <div className="space-y-3">
+                  <Skeleton className="h-12 w-full" />
+                  <Skeleton className="h-12 w-full" />
+                  <Skeleton className="h-12 w-3/4" />
+                </div>
+              ) : !decisions || decisions.length === 0 ? (
+                <p className="text-sm text-[var(--color-text-muted)]">
+                  Add your first project. Upload a meeting transcript and the decisions show up here.
+                </p>
+              ) : (
+                <ul className="divide-y divide-[var(--color-border)]">
+                  {decisions.map((d) => (
+                    <li key={d.id} className="py-3 first:pt-0 last:pb-0">
+                      <p className="text-sm font-medium text-[var(--color-text)]">{d.title}</p>
+                      <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
+                        {d.decision_date ?? "Undated"} · {d.owner ?? "Unassigned"}
+                        {d.project ? ` · ${d.project}` : ""}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+
+            <Card>
+              <h2 className="mb-4 font-serif-heading text-lg font-semibold text-[var(--color-text)]">
+                What&apos;s in memory
+              </h2>
+              {loading && !stats ? (
+                <div className="space-y-3">
+                  <Skeleton className="h-8 w-2/3" />
+                  <Skeleton className="h-8 w-1/2" />
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    {stats?.by_source.map((s) => (
+                      <span
+                        key={s.source_type}
+                        className="inline-flex items-center gap-2 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-bg)] px-2.5 py-1.5 text-xs text-[var(--color-text)]"
+                      >
+                        <SourceBadge type={s.source_type} />
+                        <span className="font-medium">{s.n}</span>
+                      </span>
+                    ))}
+                  </div>
+                  {stats && stats.projects.length > 0 && (
+                    <div className="mt-5 border-t border-[var(--color-border)] pt-4">
+                      <p className="mb-2 text-xs font-medium text-[var(--color-text-muted)]">Projects</p>
+                      <div className="flex flex-wrap gap-2">
+                        {stats.projects.map((p) => (
+                          <Badge key={p} tone="accent">
+                            {p}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
             </Card>
           </div>
         </>
