@@ -131,7 +131,9 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialQuestion]);
 
-  useEffect(() => bottom.current?.scrollIntoView({ behavior: "smooth" }), [messages, loading]);
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, loading]);
 
   return (
     <div className="mx-auto grid max-w-7xl gap-6 lg:grid-cols-[1fr_360px]">
