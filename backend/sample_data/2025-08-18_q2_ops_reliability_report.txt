@@ -1,0 +1,16 @@
+Q2 2025 OPERATIONS & RELIABILITY REPORT — NIMBUS LABS (PULSE)
+Date: 18 August 2025
+Authors: Vikram Joshi, Kavya Iyer
+
+1. Availability & Latency
+- Production uptime for Pulse in Q2 (May–July): 99.96% (zero P1 outages since the PostgreSQL migration).
+- Booking API p95 latency averaged 140 ms, down from 480 ms under MongoDB in February.
+- Razorpay webhook delivery success rate: 99.98%.
+
+2. On-Call & Incident Response
+- Primary on-call ownership officially transitioned from Kavya Iyer to Vikram Joshi on 14 July 2025, with Arjun Mehta as secondary rotation.
+- Mean time to acknowledge (MTTA) alerts improved from 14 minutes to 4 minutes.
+
+3. Security & Compliance
+- All 3 high-severity findings from the April SecureAxis audit remain closed with automated CI checks in place.
+- Automated daily PostgreSQL backups tested with a 12-minute restore drill on 2 August 2025.

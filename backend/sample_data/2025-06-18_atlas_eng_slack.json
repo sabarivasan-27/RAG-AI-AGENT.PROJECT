@@ -1,0 +1,7 @@
+[
+  {"ts": "2025-06-18 11:05", "user": "Meera Nair", "text": "PostgreSQL read replica for Atlas is up. Running the first dbt build now."},
+  {"ts": "2025-06-18 11:19", "user": "Kavya Iyer", "text": "Keep an eye on replication lag if dbt runs a full refresh during peak clinic hours (10:00-13:00)."},
+  {"ts": "2025-06-18 11:26", "user": "Meera Nair", "text": "Good catch. Switched the bookings and payments models to incremental runs every 15 minutes."},
+  {"ts": "2025-06-18 11:42", "user": "Arjun Mehta", "text": "Tested the revenue-per-city dashboard in Metabase — loads in 1.4 seconds now."},
+  {"ts": "2025-06-18 11:50", "user": "Meera Nair", "text": "Nice! Let's add a composite index on (city, created_at) on the replica and we're ready for finance UAT."}
+]

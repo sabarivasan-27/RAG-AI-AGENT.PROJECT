@@ -1,0 +1,19 @@
+From: Priya Sharma <priya@nimbuslabs.example>
+To: Pulse Team <pulse@nimbuslabs.example>
+Cc: Rahul Verma <rahul@nimbuslabs.example>
+Date: Fri, 28 Mar 2025 18:10:00 +0530
+Subject: Weekly status: Pulse pre-launch check-in
+
+Hi everyone,
+
+Quick weekly update ahead of our April launch window:
+
+1. Database: The PostgreSQL migration is 100% complete in staging and production. Booking p95 latency dropped from 480ms to 95ms.
+2. Onboarding: Sneha's team finished QA on the new 3-step onboarding flow. Average clinic setup time in pilot tests is down to 6 minutes.
+3. Security: SecureAxis starts their penetration test on Monday, 31 March. Kavya has prepped the staging environment and API docs for them.
+4. Payments: Razorpay UPI webhooks passed load testing at 200 req/s with zero dropped events.
+
+Next week we review the SecureAxis preliminary findings and lock the launch checklist.
+
+Best,
+Priya

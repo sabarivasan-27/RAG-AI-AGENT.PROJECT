@@ -1,13 +1,22 @@
-import { AlertTriangle, ArrowRight, HelpCircle, Lightbulb, RefreshCw, Users } from "lucide-react";
+import { AlertTriangle, ArrowRight, Download, HelpCircle, Lightbulb, RefreshCw, Users } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type Digest, type Stats } from "../api";
 import type { Navigate } from "../App";
 import { Button, Card, ErrorBox, PageHeader, Spinner, inputClass } from "../components/ui";
 
+const DIGEST_STORAGE_KEY = "orgmemory_last_digest";
+
 export default function InsightsPage({ navigate }: { navigate: Navigate }) {
   const [stats, setStats] = useState<Stats | null>(null);
   const [project, setProject] = useState("");
-  const [digest, setDigest] = useState<Digest | null>(null);
+  const [digest, setDigest] = useState<Digest | null>(() => {
+    try {
+      const saved = localStorage.getItem(DIGEST_STORAGE_KEY);
+      return saved ? (JSON.parse(saved) as Digest) : null;
+    } catch {
+      return null;
+    }
+  });
   const [experts, setExperts] = useState<{ person: string; topics: string[]; count: number }[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -21,12 +30,62 @@ export default function InsightsPage({ navigate }: { navigate: Navigate }) {
     setLoading(true);
     setError(null);
     try {
-      setDigest(await api.digest(project || undefined));
+      const next = await api.digest(project || undefined);
+      setDigest(next);
+      try {
+        localStorage.setItem(DIGEST_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore storage quota errors */
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
     }
+  };
+
+  const downloadBriefing = () => {
+    if (!digest) return;
+    const lines: string[] = [
+      `# OrgMemory Briefing${project ? ` — ${project}` : ""}`,
+      "",
+      `> ${digest.headline}`,
+      "",
+    ];
+    if (digest.themes?.length) {
+      lines.push("## Themes", "");
+      digest.themes.forEach((t) => lines.push(`- **${t.title}:** ${t.detail}`));
+      lines.push("");
+    }
+    if (digest.changed_decisions?.length) {
+      lines.push("## Decisions that changed", "");
+      digest.changed_decisions.forEach((c) => {
+        lines.push(`- **${c.topic}:** ~~${c.before}~~ → ${c.after} (Why: ${c.why})`);
+      });
+      lines.push("");
+    }
+    if (digest.risks?.length) {
+      lines.push("## Risks", "");
+      digest.risks.forEach((r) => lines.push(`- **${r.title}:** ${r.detail}`));
+      lines.push("");
+    }
+    if (digest.open_questions?.length) {
+      lines.push("## Open questions", "");
+      digest.open_questions.forEach((q) => lines.push(`- ${q}`));
+      lines.push("");
+    }
+    if (digest.recommendations?.length) {
+      lines.push("## Recommendations", "");
+      digest.recommendations.forEach((r) => lines.push(`- ${r}`));
+      lines.push("");
+    }
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "orgmemory-briefing.md";
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -35,11 +94,16 @@ export default function InsightsPage({ navigate }: { navigate: Navigate }) {
         title="Insights"
         subtitle="AI-generated briefing across everything in memory: themes, changed decisions, risks and who knows what."
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <select className={`${inputClass} w-40`} value={project} onChange={(e) => setProject(e.target.value)}>
               <option value="">Whole organisation</option>
               {stats?.projects.map((p) => <option key={p} value={p}>{p}</option>)}
             </select>
+            {digest && (
+              <Button variant="secondary" onClick={downloadBriefing}>
+                <Download className="h-4 w-4" /> Download briefing
+              </Button>
+            )}
             <Button onClick={generate} loading={loading}><RefreshCw className="h-4 w-4" /> Generate briefing</Button>
           </div>
         }

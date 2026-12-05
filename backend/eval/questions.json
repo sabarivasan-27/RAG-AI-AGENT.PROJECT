@@ -10,5 +10,9 @@
   {"question": "How many signups did Pulse get in the first two weeks?", "answer": "12,000 signups", "type": "single", "gold_files": ["2025-05-20_post_launch_retro_meeting.md"]},
   {"question": "Who leads Atlas and what is its budget?", "answer": "Meera Nair, 18 lakh rupees", "type": "single", "gold_files": ["2025-05-20_post_launch_retro_meeting.md"]},
   {"question": "Why did Atlas not choose Snowflake?", "answer": "Cost: about 14 lakh rupees per year would use most of the 18 lakh budget", "type": "multi", "gold_files": ["2025-06-10_atlas_adr.md"]},
-  {"question": "Who was on call during the February outage and who wrote the postmortem?", "answer": "Kavya Iyer", "type": "multi", "gold_files": ["2025-02-05_pulse_eng_slack.json", "how_we_work_handbook.txt"]}
+  {"question": "Who was on call during the February outage and who wrote the postmortem?", "answer": "Kavya Iyer", "type": "multi", "gold_files": ["2025-02-05_pulse_eng_slack.json", "how_we_work_handbook.txt"]},
+  {"question": "What pricing tiers did Nimbus Labs choose for Pulse?", "answer": "1,499 INR/month Starter tier and 3,999 INR/month Growth tier with a 15% annual discount and no free tier", "type": "single", "gold_files": ["2025-05-08_pulse_pricing_meeting.md"]},
+  {"question": "Who took over primary on-call duties from Kavya Iyer in July 2025?", "answer": "Vikram Joshi, hired as Senior SRE / Platform Engineer", "type": "multi", "gold_files": ["2025-06-24_hiring_infra_meeting.md", "2025-08-18_q2_ops_reliability_report.txt"]},
+  {"question": "What happened to Pulse v2 Offline Mode and what replaced it?", "answer": "Offline mode was cancelled in July 2025 because 96% of clinics have stable connectivity, and it was replaced by WhatsApp automated appointment reminders for Q4 2025", "type": "multi", "gold_files": ["2025-05-20_post_launch_retro_meeting.md", "2025-07-15_pulse_offline_reversal_meeting.md"]},
+  {"question": "How many self-serve dashboards did Atlas v1 launch with and what is its annual infra cost?", "answer": "14 self-serve dashboards and 1.2 lakh rupees per year infrastructure cost", "type": "single", "gold_files": ["2025-07-29_atlas_launch_email.eml"]}
 ]
