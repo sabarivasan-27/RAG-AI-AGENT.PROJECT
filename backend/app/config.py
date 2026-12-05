@@ -1,7 +1,8 @@
 """All settings come from environment variables (see backend/.env.example).
 
-Any OpenAI-compatible provider works: Google Gemini (default, free key from
-https://aistudio.google.com/apikey), OpenAI, Groq, or a local Ollama.
+Any OpenAI-compatible chat provider works: Adaption Labs (default, hackathon key), Google Gemini,
+OpenAI, Groq, or a local Ollama. Embeddings run locally by default (fastembed, no API needed),
+because Adaption has no embeddings endpoint.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from dotenv import load_dotenv
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BACKEND_DIR / ".env")
 
-GEMINI_OPENAI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+ADAPTION_URL = "https://api.prod.adaptionlabs.ai/api/v1"
 
 
 def _env(name: str, default: str = "") -> str:
@@ -28,6 +29,8 @@ class Settings:
     llm_base_url: str
     llm_api_key: str
     llm_model: str
+    llm_reasoning_effort: str
+    embed_provider: str
     embed_base_url: str
     embed_api_key: str
     embed_model: str
@@ -51,16 +54,19 @@ class Settings:
 
 
 def load_settings() -> Settings:
-    llm_key = _env("LLM_API_KEY")
+    llm_key = _env("LLM_API_KEY", _env("ADAPTION_API_KEY"))
     data_dir = Path(_env("DATA_DIR", str(BACKEND_DIR / "data"))).resolve()
     return Settings(
-        llm_base_url=_env("LLM_BASE_URL", GEMINI_OPENAI_URL),
+        llm_base_url=_env("LLM_BASE_URL", ADAPTION_URL),
         llm_api_key=llm_key,
-        llm_model=_env("LLM_MODEL", "gemini-2.5-flash"),
-        embed_base_url=_env("EMBED_BASE_URL", _env("LLM_BASE_URL", GEMINI_OPENAI_URL)),
+        llm_model=_env("LLM_MODEL", "deepseek-v4-flash"),
+        # "none" turns off hidden reasoning tokens: ~4x faster and cheaper. Empty = provider default.
+        llm_reasoning_effort=_env("LLM_REASONING_EFFORT", "none"),
+        embed_provider=_env("EMBED_PROVIDER", "local").lower(),
+        embed_base_url=_env("EMBED_BASE_URL", _env("LLM_BASE_URL", ADAPTION_URL)),
         embed_api_key=_env("EMBED_API_KEY", llm_key),
-        embed_model=_env("EMBED_MODEL", "gemini-embedding-001"),
-        embed_dim=int(_env("EMBED_DIM", "768")),
+        embed_model=_env("EMBED_MODEL", "BAAI/bge-small-en-v1.5"),
+        embed_dim=int(_env("EMBED_DIM", "384")),
         send_embed_dim=_env("SEND_EMBED_DIM", "true").lower() == "true",
         llm_max_async=int(_env("LLM_MAX_ASYNC", "4")),
         data_dir=data_dir,

@@ -25,7 +25,7 @@ export default function TimelinePage({ navigate }: { navigate: Navigate }) {
 
   useEffect(() => {
     setDecisions(null);
-    api.decisions(project || undefined).then(setDecisions).catch((e) => setError(e.message));
+    api.decisions(project || undefined).then((d) => { setDecisions(d); setError(null); }).catch((e) => { setError(e.message); setDecisions([]); });
   }, [project]);
 
   const owners = useMemo(() => {
@@ -42,10 +42,25 @@ export default function TimelinePage({ navigate }: { navigate: Navigate }) {
     return map;
   }, [decisions]);
 
+  // Only trust a "replaced by" link that points to a decision dated the same day or later.
+  const replacementOf = (d: TimelineDecision) => {
+    const r = d.superseded_by ? byId.get(d.superseded_by) : undefined;
+    return r && (r.decision_date ?? "") >= (d.decision_date ?? "") ? r : undefined;
+  };
+
+  const jumpTo = (id: number) => {
+    setOwner(""); setQuery(""); setHideReplaced(false);
+    requestAnimationFrame(() => {
+      const el = cardRefs.current[id];
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      el?.animate([{ boxShadow: "0 0 0 2px #818cf8" }, { boxShadow: "0 0 0 0 transparent" }], { duration: 1600 });
+    });
+  };
+
   const filtered = useMemo(() => {
     const q = query.toLowerCase();
     return (decisions ?? []).filter((d) => {
-      if (hideReplaced && d.superseded_by) return false;
+      if (hideReplaced && replacementOf(d)) return false;
       if (owner && d.owner?.trim() !== owner) return false;
       return !q || [d.title, d.decision, d.rationale, d.owner].some((v) => v?.toLowerCase().includes(q));
     });
@@ -74,9 +89,9 @@ export default function TimelinePage({ navigate }: { navigate: Navigate }) {
         if (d.rationale) lines.push(`- **Why:** ${d.rationale}`);
         lines.push(`- **Owner:** ${d.owner ?? "unknown"}`);
         lines.push(`- **Source:** ${d.doc_title} (${d.source_type})`);
-        if (d.superseded_by) {
-          const replacement = byId.get(d.superseded_by);
-          lines.push(`- **Changed later:** Replaced by ${replacement ? replacement.title : `#${d.superseded_by}`}${d.change_reason ? ` — ${d.change_reason}` : ""}`);
+        const replacement = replacementOf(d);
+        if (replacement) {
+          lines.push(`- **Changed later:** Replaced by ${replacement.title}${d.change_reason ? ` — ${d.change_reason}` : ""}`);
         }
         lines.push("");
       });
@@ -119,7 +134,7 @@ export default function TimelinePage({ navigate }: { navigate: Navigate }) {
       <ErrorBox error={error} />
       {!decisions && <Spinner label="Loading decisions…" />}
       {decisions && filtered.length === 0 && (
-        <EmptyState title="No decisions yet" hint="Decisions are captured automatically when you add meeting notes, emails and documents." />
+        <EmptyState title={decisions.length ? "No decisions match these filters" : "No decisions yet"} hint="Decisions are captured automatically when you add meeting notes, emails and documents." />
       )}
       <div className="relative space-y-8 border-l border-slate-800 pl-6">
         {groups.map(([month, items]) => (
@@ -129,14 +144,14 @@ export default function TimelinePage({ navigate }: { navigate: Navigate }) {
             </h2>
             <div className="space-y-3">
               {items.map((d) => {
-                const replacement = d.superseded_by ? byId.get(d.superseded_by) : undefined;
+                const replacement = replacementOf(d);
                 return (
                   <div key={d.id} ref={(el) => { cardRefs.current[d.id] = el; }}>
-                    <Card className={`p-4 transition-opacity ${d.superseded_by ? "opacity-60" : ""}`}>
+                    <Card className={`p-4 transition-opacity ${replacement ? "opacity-60" : ""}`}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <p className="font-medium text-white">{d.title}</p>
-                          {d.superseded_by && (
+                          {replacement && (
                             <span className="rounded-full border border-rose-500/30 bg-rose-500/15 px-2 py-0.5 text-xs text-rose-300">
                               Changed later
                             </span>
@@ -146,14 +161,14 @@ export default function TimelinePage({ navigate }: { navigate: Navigate }) {
                       </div>
                       <p className="mt-1 text-sm text-slate-300">{d.decision}</p>
                       {d.rationale && <p className="mt-2 text-sm text-slate-400"><span className="text-slate-500">Why:</span> {d.rationale}</p>}
-                      {d.superseded_by && (
+                      {replacement && (
                         <div className="mt-2 rounded-lg border border-rose-500/20 bg-rose-500/5 px-3 py-2 text-xs text-rose-200">
                           <button
                             type="button"
-                            onClick={() => cardRefs.current[d.superseded_by!]?.scrollIntoView({ behavior: "smooth", block: "center" })}
+                            onClick={() => jumpTo(replacement.id)}
                             className="font-medium text-rose-300 underline hover:text-rose-200"
                           >
-                            Replaced by: {replacement ? replacement.title : `Decision #${d.superseded_by}`}
+                            Replaced by: {replacement.title}
                           </button>
                           {d.change_reason && <span className="text-slate-300"> — {d.change_reason}</span>}
                         </div>

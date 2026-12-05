@@ -44,7 +44,7 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins,
 
 def _require_llm() -> None:
     if not settings.llm_api_key:
-        raise HTTPException(503, "LLM_API_KEY is not set. Copy backend/.env.example to backend/.env and add a key.")
+        raise HTTPException(503, "LLM_API_KEY is not set. Copy backend/.env.example to backend/.env and add your Adaption key.")
 
 
 # ---------------------------------------------------------------- ingestion
@@ -268,5 +268,6 @@ async def eval_results():
 
 @app.get("/api/health")
 async def health():
+    provider = "Adaption AI" if "adaptionlabs" in settings.llm_base_url else settings.llm_base_url.split("/")[2]
     return {"ok": True, "llm_configured": bool(settings.llm_api_key), "model": settings.llm_model,
-            "embed_model": settings.embed_model, "file_types": list(PARSERS), "source_types": SOURCE_TYPES}
+            "provider": provider, "embed_model": settings.embed_model, "embed_provider": settings.embed_provider, "file_types": list(PARSERS), "source_types": SOURCE_TYPES}

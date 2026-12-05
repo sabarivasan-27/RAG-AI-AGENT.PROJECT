@@ -36,7 +36,7 @@ export default function ImpactPage() {
     <div className="mx-auto max-w-6xl">
       <PageHeader
         title="Impact"
-        subtitle="Measured on 12 real questions about the demo company: OrgMemory vs. searching files by keyword."
+        subtitle={`Measured on ${s?.questions ?? 16} real questions about the demo company: OrgMemory vs. searching files by keyword.`}
         action={<Button onClick={start} loading={state?.running}><Play className="h-4 w-4" /> Run benchmark</Button>}
       />
       <ErrorBox error={error || state?.error} />

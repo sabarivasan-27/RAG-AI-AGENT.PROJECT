@@ -106,7 +106,7 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
   };
 
   const send = async (question: string) => {
-    if (!question.trim() || loading) return;
+    if (question.trim().length < 3 || loading) return;
     const history = messages.map((m) => ({ role: m.role, content: m.content })).slice(-6);
     setMessages((m) => [...m, { role: "user", content: question }]);
     setInput("");
