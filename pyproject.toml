@@ -1,0 +1,19 @@
+[project]
+name = "orgmemory"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "lightrag-hku==1.5.8",
+    "openai>=1.40",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "python-multipart>=0.0.9",
+    "python-dotenv>=1.0",
+    "pypdf>=4.0",
+    "python-docx>=1.1",
+    "openpyxl>=3.1",
+    "fastembed>=0.4",
+]
+
+[tool.vercel]
+entrypoint = "backend.app.main:app"

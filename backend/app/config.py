@@ -55,7 +55,8 @@ class Settings:
 
 def load_settings() -> Settings:
     llm_key = _env("LLM_API_KEY", _env("ADAPTION_API_KEY"))
-    data_dir = Path(_env("DATA_DIR", str(BACKEND_DIR / "data"))).resolve()
+    default_data_dir = "/tmp/orgmemory-data" if os.getenv("VERCEL") else str(BACKEND_DIR / "data")
+    data_dir = Path(_env("DATA_DIR", default_data_dir)).resolve()
     return Settings(
         llm_base_url=_env("LLM_BASE_URL", ADAPTION_URL),
         llm_api_key=llm_key,
