@@ -1,6 +1,6 @@
-# OrgMemory: AI-powered Organisational Memory
+# Retrivix: AI-powered Organisational Memory
 
-OrgMemory turns scattered meetings, emails, chats, reports and documents into one living, searchable memory.
+Retrivix turns scattered meetings, emails, chats, reports and documents into one living, searchable memory.
 Ask a question and get an answer with sources. See how people, projects and decisions connect. Follow every
 decision over time, including why it was made and when it changed. It also measures how much faster and more
 accurate this is than searching files by keyword.
@@ -13,7 +13,7 @@ accurate this is than searching files by keyword.
 | Knowledge Graph | Interactive graph of people, projects, tools and their relationships |
 | Decision Timeline | Every decision captured automatically: what, who, when, why |
 | Insights | AI briefing (themes, changed decisions, risks, open questions) and "who knows what" |
-| Impact | Benchmark: OrgMemory vs keyword search on 12 questions (accuracy, time) |
+| Impact | Benchmark: Retrivix vs keyword search on 16 questions (accuracy, time) |
 
 ## How it works
 
@@ -32,7 +32,7 @@ Question ──► LightRAG "mix" retrieval (graph + vectors) ──► LLM answ
 
 ## Measured result (demo company, 19 documents, 16 questions)
 
-| | OrgMemory | Keyword search |
+| | Retrivix | Keyword search |
 |---|---|---|
 | Correct answers (AI-judged) | **16 / 16 (100%)** | finds the right files in the top 3 only 62.5% of the time |
 | Questions that need 2+ documents | **100%** | 50% |

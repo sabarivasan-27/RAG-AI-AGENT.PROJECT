@@ -61,7 +61,7 @@ export default function App() {
         <div className="mb-8 flex items-center gap-2 px-2">
           <Brain className="h-7 w-7 text-indigo-400" />
           <div>
-            <p className="font-semibold text-white">OrgMemory</p>
+            <p className="font-semibold text-white">Retrivix</p>
             <p className="text-xs text-slate-500">Living organisational memory</p>
           </div>
         </div>

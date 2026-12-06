@@ -4,7 +4,7 @@ import { api, type Digest, type Stats } from "../api";
 import type { Navigate } from "../App";
 import { Button, Card, ErrorBox, PageHeader, Spinner, inputClass } from "../components/ui";
 
-const DIGEST_STORAGE_KEY = "orgmemory_last_digest";
+const DIGEST_STORAGE_KEY = "retrivix_last_digest";
 
 export default function InsightsPage({ navigate }: { navigate: Navigate }) {
   const [stats, setStats] = useState<Stats | null>(null);
@@ -47,7 +47,7 @@ export default function InsightsPage({ navigate }: { navigate: Navigate }) {
   const downloadBriefing = () => {
     if (!digest) return;
     const lines: string[] = [
-      `# OrgMemory Briefing${project ? ` — ${project}` : ""}`,
+      `# Retrivix Briefing${project ? ` — ${project}` : ""}`,
       "",
       `> ${digest.headline}`,
       "",
@@ -83,7 +83,7 @@ export default function InsightsPage({ navigate }: { navigate: Navigate }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "orgmemory-briefing.md";
+    a.download = "retrivix-briefing.md";
     a.click();
     URL.revokeObjectURL(url);
   };

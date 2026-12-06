@@ -36,7 +36,7 @@ export default function ImpactPage() {
     <div className="mx-auto max-w-6xl">
       <PageHeader
         title="Impact"
-        subtitle={`Measured on ${s?.questions ?? 16} real questions about the demo company: OrgMemory vs. searching files by keyword.`}
+        subtitle={`Measured on ${s?.questions ?? 16} real questions about the demo company: Retrivix vs. searching files by keyword.`}
         action={<Button onClick={start} loading={state?.running}><Play className="h-4 w-4" /> Run benchmark</Button>}
       />
       <ErrorBox error={error || state?.error} />
@@ -48,7 +48,7 @@ export default function ImpactPage() {
       {s && (
         <>
           <div className="mb-6 mt-4 grid grid-cols-2 gap-4 md:grid-cols-4">
-            <Stat label="Correct answers (OrgMemory)" value={pct(s.memory_accuracy)} hint="graded by an AI judge" />
+            <Stat label="Correct answers (Retrivix)" value={pct(s.memory_accuracy)} hint="graded by an AI judge" />
             <Stat label="Right file in top 3 (keyword search)" value={pct(s.keyword_top3_hit)} hint="and you still have to read it" />
             <Stat label="Time per answer" value={`${s.avg_memory_seconds}s`} hint={`vs ~${s.avg_manual_minutes} min reading files`} />
             <Stat label="Multi-document questions" value={pct(s.multi_hop_memory_accuracy)}
@@ -57,10 +57,10 @@ export default function ImpactPage() {
 
           <Card className="mb-6">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-medium text-white">OrgMemory vs Keyword Search</h2>
+              <h2 className="font-medium text-white">Retrivix vs Keyword Search</h2>
               <div className="flex items-center gap-4 text-xs text-slate-300">
                 <span className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-indigo-500" /> OrgMemory
+                  <span className="h-2.5 w-2.5 rounded-sm bg-indigo-500" /> Retrivix
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded-sm bg-slate-500" /> Keyword search
@@ -128,7 +128,7 @@ export default function ImpactPage() {
           <Card className="p-0">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-800 text-xs uppercase text-slate-500">
-                <tr><th className="p-3">Question</th><th>OrgMemory</th><th>Keyword top 3</th><th>Time</th></tr>
+                <tr><th className="p-3">Question</th><th>Retrivix</th><th>Keyword top 3</th><th>Time</th></tr>
               </thead>
               <tbody>
                 {r.rows.map((row) => (
