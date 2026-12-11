@@ -1,19 +1,31 @@
+import { Maximize2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ForceGraph2D, { type ForceGraphMethods } from "react-force-graph-2d";
 import { api, type GraphEdge, type GraphNode } from "../api";
 import type { Navigate } from "../App";
-import { Button, Card, EmptyState, ErrorBox, PageHeader, Spinner, inputClass } from "../components/ui";
+import {
+  Button,
+  Card,
+  CardSkeleton,
+  EmptyState,
+  ErrorBox,
+  Input,
+  PageHeader,
+  Tag,
+} from "../components/ui";
 
+// Muted, desaturated palette legible on ivory bone-white (#F6F4EF)
 const TYPE_COLORS: Record<string, string> = {
-  person: "#818cf8",
-  organization: "#f59e0b",
-  project: "#34d399",
-  event: "#f472b6",
-  concept: "#38bdf8",
-  technology: "#a78bfa",
-  location: "#fb923c",
+  person: "#2563EB",
+  organization: "#A16207",
+  project: "#1D7A4F",
+  event: "#B93838",
+  concept: "#0E7490",
+  technology: "#4B5563",
+  location: "#9A5B25",
+  artifact: "#5C5B57",
 };
-const color = (type: string) => TYPE_COLORS[type] ?? "#94a3b8";
+const color = (type: string) => TYPE_COLORS[type] ?? "#5C5B57";
 
 function hexWithAlpha(hex: string, alpha: number): string {
   const clean = hex.replace("#", "");
@@ -42,10 +54,19 @@ export default function GraphPage({ initialLabel, navigate }: { initialLabel?: s
     api.graphLabels().then(setLabels).catch(() => undefined);
   }, []);
 
-  useEffect(() => {
+  const fetchGraph = () => {
     setData(null);
+    setError(null);
     zoomed.current = false;
-    api.graph(label, 300).then(setData).catch((e) => setError(e.message));
+    api
+      .graph(label, 300)
+      .then(setData)
+      .catch((e) => setError((e as Error).message));
+  };
+
+  useEffect(() => {
+    fetchGraph();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [label]);
 
   useEffect(() => {
@@ -55,7 +76,14 @@ export default function GraphPage({ initialLabel, navigate }: { initialLabel?: s
     return () => window.removeEventListener("resize", measure);
   }, [data]);
 
-  // react-force-graph mutates the objects it gets, so give it fresh copies
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelected(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const graphData = useMemo(() => {
     const visibleNodes = (data?.nodes ?? []).filter((n) => !hiddenTypes.has(n.type));
     const visibleIds = new Set(visibleNodes.map((n) => n.id));
@@ -69,7 +97,10 @@ export default function GraphPage({ initialLabel, navigate }: { initialLabel?: s
 
   const degree = useMemo(() => {
     const d: Record<string, number> = {};
-    data?.edges.forEach((e) => { d[e.source] = (d[e.source] ?? 0) + 1; d[e.target] = (d[e.target] ?? 0) + 1; });
+    data?.edges.forEach((e) => {
+      d[e.source] = (d[e.source] ?? 0) + 1;
+      d[e.target] = (d[e.target] ?? 0) + 1;
+    });
     return d;
   }, [data]);
 
@@ -108,26 +139,71 @@ export default function GraphPage({ initialLabel, navigate }: { initialLabel?: s
   };
 
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="space-y-6">
       <PageHeader
         title="Knowledge Graph"
         subtitle="People, projects, tools and decisions, and how they connect across every document."
         action={
-          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); setLabel(search.trim() || "*"); }}>
-            <input list="labels" className={`${inputClass} w-64`} placeholder="Focus on a person or topic…"
-              value={search} onChange={(e) => setSearch(e.target.value)} />
-            <datalist id="labels">{labels.map((l) => <option key={l} value={l} />)}</datalist>
-            <Button type="submit">Focus</Button>
-            <Button type="button" variant="secondary" onClick={() => { setSearch(""); setLabel("*"); }}>All</Button>
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setLabel(search.trim() || "*");
+            }}
+          >
+            <Input
+              list="labels"
+              className="w-56 !rounded-full border-[var(--glass-border)] bg-[var(--glass-bg)] px-4 backdrop-blur-md sm:w-64"
+              placeholder="Focus on a person or topic…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <datalist id="labels">
+              {labels.map((l) => (
+                <option key={l} value={l} />
+              ))}
+            </datalist>
+            <Button type="submit" variant="primary" className="rounded-full px-4">
+              Focus
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              className="rounded-full px-4"
+              onClick={() => {
+                setSearch("");
+                setLabel("*");
+              }}
+            >
+              All
+            </Button>
           </form>
         }
       />
-      <ErrorBox error={error} />
+      <ErrorBox error={error} onRetry={fetchGraph} />
+
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-        <div ref={box} className="relative h-[72vh] overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
-          {!data && <div className="p-6"><Spinner label="Loading graph…" /></div>}
+        <div
+          ref={box}
+          className="relative h-[72vh] overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--bg)]"
+        >
+          {!data && !error && (
+            <div className="p-6">
+              <CardSkeleton rows={5} />
+            </div>
+          )}
           {data && data.nodes.length === 0 && (
-            <div className="p-6"><EmptyState title={label === "*" ? "The graph is empty" : `Nothing found for "${label}"`} hint={label === "*" ? "Add documents in the Library first." : "Click All to reset."} /></div>
+            <div className="p-6">
+              <EmptyState
+                title="The graph is empty"
+                hint="Add documents in the Library first."
+                action={
+                  <Button variant="secondary" onClick={() => navigate("library")}>
+                    Go to Library
+                  </Button>
+                }
+              />
+            </div>
           )}
           {data && data.nodes.length > 0 && (
             <ForceGraph2D
@@ -135,7 +211,7 @@ export default function GraphPage({ initialLabel, navigate }: { initialLabel?: s
               graphData={graphData}
               width={size.w}
               height={size.h}
-              backgroundColor="#020617"
+              backgroundColor="#F6F4EF"
               nodeId="id"
               linkSource="source"
               linkTarget="target"
@@ -147,11 +223,11 @@ export default function GraphPage({ initialLabel, navigate }: { initialLabel?: s
                 return base;
               }}
               linkColor={(l) => {
-                if (!selected) return "rgba(148,163,184,0.25)";
+                if (!selected) return "rgba(24,24,27,0.18)";
                 const src = typeof l.source === "object" ? (l.source as GraphNode).id : String(l.source);
                 const tgt = typeof l.target === "object" ? (l.target as GraphNode).id : String(l.target);
-                if (src === selected.id || tgt === selected.id) return "rgba(129,140,248,0.65)";
-                return "rgba(148,163,184,0.04)";
+                if (src === selected.id || tgt === selected.id) return "rgba(24,24,27,0.55)";
+                return "rgba(24,24,27,0.05)";
               }}
               linkLabel={(l) => (l as unknown as GraphEdge).description}
               onBackgroundClick={() => setSelected(null)}
@@ -176,16 +252,16 @@ export default function GraphPage({ initialLabel, navigate }: { initialLabel?: s
               nodeCanvasObjectMode={() => "after"}
               nodeCanvasObject={(n, ctx, scale) => {
                 const node = n as GraphNode & { x: number; y: number };
-                if (scale < 1.2 && (degree[node.id] ?? 0) < 3) return; // hide small labels when zoomed out
+                if (scale < 1.2 && (degree[node.id] ?? 0) < 3) return;
                 const faded = Boolean(neighborIds && !neighborIds.has(node.id));
-                ctx.font = `${11 / scale}px sans-serif`;
-                ctx.fillStyle = faded ? "rgba(226,232,240,0.15)" : "#e2e8f0";
+                ctx.font = `${11 / scale}px Inter, sans-serif`;
+                ctx.fillStyle = faded ? "rgba(24,24,27,0.18)" : "#18181B";
                 ctx.textAlign = "center";
                 ctx.fillText(node.id, node.x, node.y + 10 / scale);
               }}
             />
           )}
-          <div className="absolute bottom-3 left-3 flex flex-wrap gap-2 text-xs text-slate-400">
+          <div className="absolute bottom-3 left-3 flex flex-wrap gap-1.5 text-[12px]">
             {types.map((t) => {
               const hidden = hiddenTypes.has(t);
               return (
@@ -193,7 +269,7 @@ export default function GraphPage({ initialLabel, navigate }: { initialLabel?: s
                   key={t}
                   type="button"
                   onClick={() => toggleType(t)}
-                  className={`flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-950/80 px-2.5 py-1 transition hover:border-slate-600 ${
+                  className={`flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)] ${
                     hidden ? "opacity-40 line-through" : ""
                   }`}
                 >
@@ -202,32 +278,63 @@ export default function GraphPage({ initialLabel, navigate }: { initialLabel?: s
               );
             })}
           </div>
+          {data && data.nodes.length > 0 && (
+            <button
+              type="button"
+              onClick={() => fgRef.current?.zoomToFit(400)}
+              title="Reset zoom"
+              aria-label="Reset graph zoom"
+              className="absolute bottom-3 right-3 inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]"
+            >
+              <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </button>
+          )}
         </div>
 
-        <Card className="h-[72vh] overflow-y-auto">
+        <Card className="h-[72vh] overflow-y-auto p-4">
           {!selected ? (
-            <p className="text-sm text-slate-400">Click a node to see what memory knows about it.</p>
+            <p className="text-[13px] text-[var(--text-muted)]">
+              Click a node to inspect its description, sources, and connections.
+            </p>
           ) : (
             <div className="space-y-4">
               <div>
-                <p className="text-xs uppercase" style={{ color: color(selected.type) }}>{selected.type || "entity"}</p>
-                <h2 className="text-lg font-semibold text-white">{selected.id}</h2>
+                <p className="text-[12px] capitalize" style={{ color: color(selected.type) }}>
+                  {selected.type || "entity"}
+                </p>
+                <h2 className="mt-0.5 text-[16px] font-medium text-[var(--text)]">{selected.id}</h2>
               </div>
-              <p className="whitespace-pre-line text-sm text-slate-300">{selected.description.replaceAll("<SEP>", "\n")}</p>
+              <p className="whitespace-pre-line text-[13px] leading-relaxed text-[var(--text-muted)]">
+                {selected.description.replaceAll("<SEP>", "\n")}
+              </p>
               <div className="flex gap-2">
-                <Button onClick={() => navigate("ask", `Tell me everything about ${selected.id}`)}>Ask about this</Button>
-                <Button variant="secondary" onClick={() => { setSearch(selected.id); setLabel(selected.id); }}>Focus</Button>
+                <Button
+                  size="sm"
+                  onClick={() => navigate("ask", `Tell me everything about ${selected.id}`)}
+                >
+                  Ask about this
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setSearch(selected.id);
+                    setLabel(selected.id);
+                  }}
+                >
+                  Focus
+                </Button>
               </div>
               {selected.sources.length > 0 && (
-                <div>
-                  <h3 className="mb-1 text-sm font-medium text-white">Found in</h3>
-                  <ul className="space-y-1 text-xs text-slate-400">
+                <div className="border-t border-[var(--border)] pt-3">
+                  <h3 className="mb-1.5 text-[13px] font-medium text-[var(--text)]">Found in</h3>
+                  <ul className="space-y-1 text-[12px]">
                     {selected.sources.map((s) => (
                       <li key={s}>
                         <button
                           type="button"
                           onClick={() => navigate("library")}
-                          className="text-left text-indigo-300 hover:underline"
+                          className="text-left text-[var(--focus)] hover:underline"
                         >
                           {s}
                         </button>
@@ -236,27 +343,32 @@ export default function GraphPage({ initialLabel, navigate }: { initialLabel?: s
                   </ul>
                 </div>
               )}
-              <div>
-                <h3 className="mb-2 text-sm font-medium text-white">Connections ({related.length})</h3>
+              <div className="border-t border-[var(--border)] pt-3">
+                <h3 className="mb-2 text-[13px] font-medium text-[var(--text)]">
+                  Connections ({related.length})
+                </h3>
                 {relatedByType.length > 0 && (
                   <div className="mb-2 flex flex-wrap gap-1.5">
                     {relatedByType.map(([t, count]) => (
-                      <span key={t} className="rounded-full border border-slate-700 px-2 py-0.5 text-[11px] text-slate-300">
+                      <Tag key={t} type="neutral">
                         {t}: {count}
-                      </span>
+                      </Tag>
                     ))}
                   </div>
                 )}
-                <ul className="space-y-2">
+                <ul className="divide-y divide-[var(--border)]">
                   {related.map((e) => {
                     const other = e.source === selected.id ? e.target : e.source;
                     return (
-                      <li key={e.id} className="text-xs">
-                        <button className="text-indigo-300 hover:underline"
-                          onClick={() => setSelected(data!.nodes.find((n) => n.id === other) ?? null)}>
+                      <li key={e.id} className="py-2 text-[12px]">
+                        <button
+                          type="button"
+                          className="font-medium text-[var(--focus)] hover:underline"
+                          onClick={() => setSelected(data!.nodes.find((n) => n.id === other) ?? null)}
+                        >
                           {other}
                         </button>
-                        <p className="text-slate-400">{e.description}</p>
+                        <p className="mt-0.5 text-[var(--text-muted)]">{e.description}</p>
                       </li>
                     );
                   })}

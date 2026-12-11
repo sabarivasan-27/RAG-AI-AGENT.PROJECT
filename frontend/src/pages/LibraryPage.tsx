@@ -1,12 +1,25 @@
-import { RotateCw, Search, Sparkles, Trash2, Upload, X } from "lucide-react";
+import { RotateCw, Search, Trash2, Upload, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type Doc, type SourceType } from "../api";
-import { Button, Card, EmptyState, ErrorBox, PageHeader, SourceBadge, Spinner, inputClass } from "../components/ui";
+import {
+  Button,
+  Card,
+  CardSkeleton,
+  DateInput,
+  EmptyState,
+  ErrorBox,
+  Input,
+  PageHeader,
+  Select,
+  Spinner,
+  Tag,
+  Textarea,
+} from "../components/ui";
 
 const TYPES: SourceType[] = ["meeting", "email", "chat", "document", "report", "decision"];
 
 export default function LibraryPage() {
-  const [docs, setDocs] = useState<Doc[]>([]);
+  const [docs, setDocs] = useState<Doc[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [meta, setMeta] = useState({ source_type: "document" as SourceType, project: "", doc_date: "" });
@@ -17,31 +30,40 @@ export default function LibraryPage() {
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<SourceType | "all">("all");
 
-  const retryDoc = api.retryDocument;
+  const refresh = () => {
+    api
+      .documents()
+      .then((d) => {
+        setDocs(d);
+        setError(null);
+      })
+      .catch((e) => {
+        setError((e as Error).message);
+        setDocs((cur) => cur ?? []);
+      });
+  };
 
-  const filteredDocs = docs.filter((d) => {
-    if (typeFilter !== "all" && d.source_type !== typeFilter) return false;
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      d.title.toLowerCase().includes(q) ||
-      (d.summary ?? "").toLowerCase().includes(q)
-    );
-  });
-
-  const refresh = () => api.documents().then((d) => { setDocs(d); setError(null); }).catch((e) => setError(e.message));
   useEffect(() => {
     refresh();
     const t = setInterval(refresh, 4000);
     return () => clearInterval(t);
   }, []);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
     try {
       await fn();
-      await refresh();
+      refresh();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -49,31 +71,51 @@ export default function LibraryPage() {
     }
   };
 
+  const docList = docs ?? [];
+  const filteredDocs = docList.filter((d) => {
+    if (typeFilter !== "all" && d.source_type !== typeFilter) return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return d.title.toLowerCase().includes(q) || (d.summary ?? "").toLowerCase().includes(q);
+  });
+
   const metaFields = (
-    <div className="grid grid-cols-3 gap-3">
-      <select className={inputClass} value={meta.source_type}
-        onChange={(e) => setMeta({ ...meta, source_type: e.target.value as SourceType })}>
-        {TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-      </select>
-      <input className={inputClass} placeholder="Project (optional)" value={meta.project}
-        onChange={(e) => setMeta({ ...meta, project: e.target.value })} />
-      <input className={inputClass} type="date" value={meta.doc_date}
-        onChange={(e) => setMeta({ ...meta, doc_date: e.target.value })} />
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-[0.9fr_1fr_1.25fr]">
+      <Select
+        aria-label="Source type"
+        value={meta.source_type}
+        onChange={(e) => setMeta({ ...meta, source_type: e.target.value as SourceType })}
+      >
+        {TYPES.map((t) => (
+          <option key={t} value={t}>
+            {t}
+          </option>
+        ))}
+      </Select>
+      <Input
+        placeholder="Project (optional)"
+        value={meta.project}
+        onChange={(e) => setMeta({ ...meta, project: e.target.value })}
+      />
+      <DateInput
+        aria-label="Document date"
+        value={meta.doc_date}
+        onChange={(e) => setMeta({ ...meta, doc_date: e.target.value })}
+      />
     </div>
   );
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="space-y-6">
       <PageHeader
         title="Library"
-        subtitle="Add meetings, emails, chats, reports and documents. Each one is read, linked into the graph, and its decisions are captured."
-        action={<Button variant="secondary" loading={busy} onClick={() => run(api.loadDemo)}><Sparkles className="h-4 w-4" /> Load demo data</Button>}
+        subtitle="Add meetings, emails, chats, reports and documents. Each one is indexed into the graph and its decisions are captured."
       />
-      <ErrorBox error={error} />
+      <ErrorBox error={error} onRetry={refresh} />
 
-      <div className="mb-8 mt-4 grid gap-6 md:grid-cols-2">
-        <Card className="space-y-3">
-          <h2 className="font-medium text-white">Upload files</h2>
+      <div className="grid gap-6 md:grid-cols-2">
+        <Card className="space-y-3 p-4">
+          <h2 className="font-display text-[20px] font-medium leading-[1.3] text-[var(--text)]">Upload files</h2>
           <label
             onDragOver={(e) => {
               e.preventDefault();
@@ -86,47 +128,102 @@ export default function LibraryPage() {
               const dropped = Array.from(e.dataTransfer.files ?? []);
               if (dropped.length) setFiles(dropped);
             }}
-            className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-sm transition-colors ${
+            className={`flex cursor-pointer flex-col items-center gap-2 rounded-[var(--radius-md)] border border-dashed p-6 text-center text-[13px] transition-colors ${
               dragging
-                ? "border-indigo-400 bg-indigo-500/10 text-indigo-200"
-                : "border-slate-700 text-slate-400 hover:border-indigo-400"
+                ? "border-[var(--focus)] bg-[var(--surface-hover)] text-[var(--text)]"
+                : "border-[var(--border-strong)] bg-[var(--bg)] text-[var(--text-muted)] hover:border-[var(--text-muted)]"
             }`}
           >
-            <Upload className="h-6 w-6" />
-            {files.length ? files.map((f) => f.name).join(", ") : "PDF, DOCX, XLSX, CSV, TXT, MD, EML, JSON chat export"}
-            <input type="file" multiple className="hidden" accept=".pdf,.docx,.xlsx,.csv,.txt,.md,.eml,.json"
-              onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
+            <Upload className="h-5 w-5" strokeWidth={1.5} />
+            <span>
+              {files.length
+                ? files.map((f) => f.name).join(", ")
+                : "Drop files or click to browse (PDF, DOCX, XLSX, CSV, TXT, MD, EML, JSON)"}
+            </span>
+            <input
+              type="file"
+              multiple
+              className="hidden"
+              accept=".pdf,.docx,.xlsx,.csv,.txt,.md,.eml,.json"
+              onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+            />
           </label>
           {metaFields}
-          <Button disabled={!files.length} loading={busy}
-            onClick={() => run(async () => { await api.upload(files, meta); setFiles([]); })}>
+          <Button
+            disabled={!files.length}
+            loading={busy}
+            onClick={() =>
+              run(async () => {
+                await api.upload(files, meta);
+                setFiles([]);
+              })
+            }
+          >
             Add to memory
           </Button>
         </Card>
 
-        <Card className="space-y-3">
-          <h2 className="font-medium text-white">Paste meeting notes or a message</h2>
-          <input className={inputClass} placeholder="Title, e.g. Weekly sync 12 May" value={note.title}
-            onChange={(e) => setNote({ ...note, title: e.target.value })} />
-          <textarea className={`${inputClass} h-28`} placeholder="Paste text here…" value={note.text}
-            onChange={(e) => setNote({ ...note, text: e.target.value })} />
+        <Card className="space-y-3 p-4">
+          <h2 className="font-display text-[20px] font-medium leading-[1.3] text-[var(--text)]">Paste meeting notes or a message</h2>
+          <Input
+            placeholder="Title, e.g. Weekly sync 12 May"
+            value={note.title}
+            onChange={(e) => setNote({ ...note, title: e.target.value })}
+          />
+          <Textarea
+            className="h-24"
+            placeholder="Paste text here…"
+            value={note.text}
+            onChange={(e) => setNote({ ...note, text: e.target.value })}
+          />
           {metaFields}
-          <Button disabled={!note.title || !note.text} loading={busy}
-            onClick={() => run(async () => { await api.addText({ ...note, ...meta }); setNote({ title: "", text: "" }); })}>
+          <Button
+            disabled={!note.title || !note.text}
+            loading={busy}
+            onClick={() =>
+              run(async () => {
+                await api.addText({ ...note, ...meta });
+                setNote({ title: "", text: "" });
+              })
+            }
+          >
             Add to memory
           </Button>
         </Card>
       </div>
 
-      {docs.length === 0 ? (
-        <EmptyState title="No documents yet" hint="Upload files or load the demo data to get started." />
+      {docs === null ? (
+        <CardSkeleton rows={5} />
+      ) : docList.length === 0 ? (
+        <EmptyState
+          title="No documents yet"
+          hint="Upload files or paste meeting notes above to get started."
+        />
       ) : (
         <div className="space-y-4">
+          {docList.some((d) => d.status === "processing" || d.status === "failed") && (
+            <div className="flex flex-wrap items-center gap-4 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[12px] text-[var(--text-muted)]">
+              <span>{docList.filter((d) => d.status === "ready").length} ready</span>
+              {docList.some((d) => d.status === "processing") && (
+                <span className="text-[var(--text)]">
+                  {docList.filter((d) => d.status === "processing").length} processing…
+                </span>
+              )}
+              {docList.some((d) => d.status === "failed") && (
+                <span className="text-[var(--danger)]">
+                  {docList.filter((d) => d.status === "failed").length} failed
+                </span>
+              )}
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="relative min-w-[240px] flex-1">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
-              <input
-                className={`${inputClass} pl-9`}
+              <Search
+                className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[var(--text-muted)]"
+                strokeWidth={1.5}
+              />
+              <Input
+                className="pl-9"
                 placeholder="Search documents by title or summary…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -136,23 +233,23 @@ export default function LibraryPage() {
               <button
                 type="button"
                 onClick={() => setTypeFilter("all")}
-                className={`rounded-full border px-3 py-1 text-xs capitalize transition ${
+                className={`rounded-[var(--radius-sm)] border px-2.5 py-1 text-[12px] transition-colors ${
                   typeFilter === "all"
-                    ? "border-indigo-400 bg-indigo-500/20 text-indigo-200"
-                    : "border-slate-700 text-slate-400 hover:border-slate-500"
+                    ? "border-[var(--text)] bg-[var(--surface-hover)] text-[var(--text)]"
+                    : "border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
                 }`}
               >
-                All ({docs.length})
+                All ({docList.length})
               </button>
               {TYPES.map((t) => (
                 <button
                   key={t}
                   type="button"
                   onClick={() => setTypeFilter(typeFilter === t ? "all" : t)}
-                  className={`rounded-full border px-3 py-1 text-xs capitalize transition ${
+                  className={`rounded-[var(--radius-sm)] border px-2.5 py-1 text-[12px] capitalize transition-colors ${
                     typeFilter === t
-                      ? "border-indigo-400 bg-indigo-500/20 text-indigo-200"
-                      : "border-slate-700 text-slate-400 hover:border-slate-500"
+                      ? "border-[var(--text)] bg-[var(--surface-hover)] text-[var(--text)]"
+                      : "border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
                   }`}
                 >
                   {t}
@@ -161,48 +258,85 @@ export default function LibraryPage() {
             </div>
           </div>
 
-          <Card className="p-0">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-800 text-xs uppercase text-slate-500">
-                <tr><th className="p-3">Document</th><th>Type</th><th>Project</th><th>Date</th><th>Status</th><th /></tr>
+          <Card className="overflow-x-auto p-0">
+            <table className="w-full text-left text-[13px]">
+              <thead className="border-b border-[var(--border)] text-[12px] text-[var(--text-muted)]">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Document</th>
+                  <th className="px-3 py-3 font-medium">Type</th>
+                  <th className="px-3 py-3 font-medium">Project</th>
+                  <th className="px-3 py-3 font-medium">Date</th>
+                  <th className="px-3 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium" />
+                </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-[var(--border)]">
                 {filteredDocs.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-6 text-center text-sm text-slate-400">
+                    <td colSpan={6} className="p-6 text-center text-[13px] text-[var(--text-muted)]">
                       No documents match the current search or filter.
                     </td>
                   </tr>
-                ) : filteredDocs.map((d) => (
-                  <tr key={d.id} className="border-b border-slate-800/60 hover:bg-slate-900">
-                    <td className="cursor-pointer p-3 text-slate-100" onClick={() => api.document(d.id).then(setOpen).catch((e) => setError(e.message))}>
-                      {d.title}
-                      {d.summary && <p className="mt-1 line-clamp-1 text-xs text-slate-500">{d.summary}</p>}
-                    </td>
-                    <td><SourceBadge type={d.source_type} /></td>
-                    <td className="text-slate-400">{d.project ?? "–"}</td>
-                    <td className="text-slate-400">{d.doc_date ?? "–"}</td>
-                    <td>
-                      {d.status === "processing" && <Spinner label="processing" />}
-                      {d.status === "ready" && <span className="text-emerald-400">ready</span>}
-                      {d.status === "failed" && <span className="text-rose-400" title={d.error ?? ""}>failed</span>}
-                    </td>
-                    <td className="pr-3 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        {d.status === "failed" && retryDoc && (
-                          <Button variant="ghost" title="Retry" onClick={() => run(() => retryDoc(d.id))}>
-                            <RotateCw className="h-4 w-4 text-amber-300" />
-                          </Button>
+                ) : (
+                  filteredDocs.map((d) => (
+                    <tr key={d.id} className="transition-colors hover:bg-[var(--surface-hover)]">
+                      <td
+                        className="cursor-pointer px-4 py-3 text-[var(--text)]"
+                        onClick={() => api.document(d.id).then(setOpen)}
+                      >
+                        <p className="font-medium">{d.title}</p>
+                        {d.summary && (
+                          <p className="mt-0.5 line-clamp-1 text-[12px] text-[var(--text-muted)]">
+                            {d.summary}
+                          </p>
                         )}
-                        <Button variant="ghost" title="Delete" onClick={() => {
-                          if (confirm(`Remove "${d.title}" from memory?`)) run(() => api.deleteDocument(d.id));
-                        }}>
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="px-3 py-3">
+                        <Tag type={d.source_type} />
+                      </td>
+                      <td className="px-3 py-3 text-[var(--text-muted)]">{d.project || "–"}</td>
+                      <td className="px-3 py-3 text-[var(--text-muted)]">{d.doc_date || "No date"}</td>
+                      <td className="px-3 py-3">
+                        {d.status === "processing" && <Spinner label="processing" />}
+                        {d.status === "ready" && (
+                          <span className="text-[12px] text-[var(--success)]">ready</span>
+                        )}
+                        {d.status === "failed" && (
+                          <span className="text-[12px] text-[var(--danger)]" title={d.error ?? ""}>
+                            failed
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          {d.status === "failed" && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              title="Retry"
+                              aria-label={`Retry ${d.title}`}
+                              onClick={() => run(() => api.retryDocument(d.id))}
+                            >
+                              <RotateCw className="h-4 w-4 text-[var(--warning)]" strokeWidth={1.5} />
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            title="Delete"
+                            aria-label={`Delete ${d.title}`}
+                            onClick={() => {
+                              if (confirm(`Remove "${d.title}" from memory?`))
+                                run(() => api.deleteDocument(d.id));
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </Card>
@@ -210,30 +344,50 @@ export default function LibraryPage() {
       )}
 
       {open && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/50" onClick={() => setOpen(null)}>
-          <div className="h-full w-full max-w-2xl overflow-y-auto bg-slate-900 p-6" onClick={(e) => e.stopPropagation()}>
-            <div className="mb-4 flex items-start justify-between gap-4">
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/30"
+          onClick={() => setOpen(null)}
+        >
+          <div
+            role="dialog"
+            aria-label={open.title}
+            className="h-full w-full max-w-2xl overflow-y-auto border-l border-[var(--border)] bg-[var(--surface)] p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-start justify-between gap-4 border-b border-[var(--border)] pb-4">
               <div>
-                <h2 className="text-lg font-semibold text-white">{open.title}</h2>
-                <p className="text-sm text-slate-400">{open.doc_date ?? "undated"} · {open.project ?? "no project"}</p>
+                <h2 className="text-[16px] font-medium text-[var(--text)]">{open.title}</h2>
+                <p className="mt-1 text-[13px] text-[var(--text-muted)]">
+                  {open.doc_date || "No date"} · {open.project || "No project"}
+                </p>
               </div>
-              <Button variant="ghost" onClick={() => setOpen(null)}><X className="h-4 w-4" /></Button>
+              <Button variant="ghost" size="sm" aria-label="Close drawer" onClick={() => setOpen(null)}>
+                <X className="h-4 w-4" strokeWidth={1.5} />
+              </Button>
             </div>
-            {open.error && <ErrorBox error={open.error} />}
-            {open.summary && <p className="mb-4 text-sm text-slate-200">{open.summary}</p>}
-            {open.people.length > 0 && <p className="mb-4 text-sm text-slate-400">People: {open.people.join(", ")}</p>}
+            {open.error && <div className="mb-4"><ErrorBox error={open.error} /></div>}
+            {open.summary && <p className="mb-4 text-[14px] leading-relaxed text-[var(--text)]">{open.summary}</p>}
+            {open.people.length > 0 && (
+              <p className="mb-4 text-[13px] text-[var(--text-muted)]">
+                People: {open.people.join(", ")}
+              </p>
+            )}
             {open.decisions && open.decisions.length > 0 && (
               <div className="mb-4 space-y-2">
-                <h3 className="font-medium text-white">Decisions</h3>
+                <h3 className="text-[14px] font-medium text-[var(--text)]">Decisions</h3>
                 {open.decisions.map((d) => (
-                  <Card key={d.id} className="p-3 text-sm">
-                    <p className="text-slate-100">{d.decision}</p>
-                    {d.rationale && <p className="mt-1 text-xs text-slate-400">Why: {d.rationale}</p>}
+                  <Card key={d.id} className="bg-[var(--bg)] p-3">
+                    <p className="text-[13px] text-[var(--text)]">{d.decision}</p>
+                    {d.rationale && (
+                      <p className="mt-1 text-[12px] text-[var(--text-muted)]">Why: {d.rationale}</p>
+                    )}
                   </Card>
                 ))}
               </div>
             )}
-            <pre className="whitespace-pre-wrap rounded-lg bg-slate-950 p-4 text-xs text-slate-300">{open.text}</pre>
+            <pre className="whitespace-pre-wrap rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--bg)] p-4 text-[12px] text-[var(--text-muted)]">
+              {open.text}
+            </pre>
           </div>
         </div>
       )}

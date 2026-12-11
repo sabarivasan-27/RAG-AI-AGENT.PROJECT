@@ -1,0 +1,73 @@
+:root {
+  /* Ivory / Bone White Light Theme */
+  --bg: #F6F4EF;
+  --surface: #FCFBF8;
+  --surface-hover: #EFECE5;
+  --border: #E2DFD7;
+  --border-strong: #CCC8BE;
+  --text: #18181B;
+  --text-muted: #5C5B57;
+  --accent: #18181B;
+  --accent-text: #FCFBF8;
+  --focus: #2563EB;
+
+  /* Glassmorphism input surface */
+  --glass-bg: rgba(252, 251, 248, 0.78);
+  --glass-border: rgba(24, 24, 27, 0.12);
+
+  /* Semantic */
+  --success: #1D7A4F;
+  --warning: #A16207;
+  --danger: #C53030;
+
+  /* Muted Tag tints (desaturated, 4.5:1+ readable text on ivory) */
+  --tag-chat-bg: rgba(29, 122, 79, 0.09);
+  --tag-chat-border: rgba(29, 122, 79, 0.28);
+  --tag-chat-text: #176642;
+
+  --tag-decision-bg: rgba(197, 48, 48, 0.09);
+  --tag-decision-border: rgba(197, 48, 48, 0.28);
+  --tag-decision-text: #A62626;
+
+  --tag-document-bg: rgba(92, 91, 87, 0.08);
+  --tag-document-border: rgba(92, 91, 87, 0.25);
+  --tag-document-text: #4A4945;
+
+  --tag-email-bg: rgba(161, 98, 7, 0.09);
+  --tag-email-border: rgba(161, 98, 7, 0.28);
+  --tag-email-text: #854D0E;
+
+  --tag-meeting-bg: rgba(37, 99, 235, 0.09);
+  --tag-meeting-border: rgba(37, 99, 235, 0.28);
+  --tag-meeting-text: #1D4ED8;
+
+  --tag-report-bg: rgba(74, 73, 69, 0.09);
+  --tag-report-border: rgba(74, 73, 69, 0.26);
+  --tag-report-text: #3F3E3A;
+
+  /* Radii */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  /* Spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Typography */
+  --font-display: "Newsreader", Georgia, serif;
+  --font-body: "Public Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --text-xs: 12px;
+  --text-13: 13px;
+  --text-sm: 14px;
+  --text-base: 15px;
+  --text-lg: 20px;
+  --text-xl: 40px;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+}

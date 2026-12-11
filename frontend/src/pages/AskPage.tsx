@@ -2,7 +2,16 @@ import { Check, Copy, FileText, Mic, MicOff, Plus, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { api, type AskResult } from "../api";
-import { Button, Card, ErrorBox, PageHeader, Spinner, inputClass } from "../components/ui";
+import {
+  Button,
+  Card,
+  ErrorBox,
+  PageHeader,
+  Select,
+  Spinner,
+  SuggestionChip,
+  Tag,
+} from "../components/ui";
 
 interface SpeechRecognitionLike {
   lang: string;
@@ -46,10 +55,12 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
   const [mode, setMode] = useState("mix");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastQuestion, setLastQuestion] = useState<string | null>(null);
   const [selected, setSelected] = useState<AskResult | null>(null);
   const [highlightedRef, setHighlightedRef] = useState<string | null>(null);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [listening, setListening] = useState(false);
+  const [expandedRefs, setExpandedRefs] = useState<Set<string>>(new Set());
   const asked = useRef(false);
   const bottom = useRef<HTMLDivElement>(null);
   const sourceRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -103,12 +114,14 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
     setSelected(null);
     setError(null);
     setHighlightedRef(null);
+    setLastQuestion(null);
   };
 
   const send = async (question: string) => {
     if (question.trim().length < 3 || loading) return;
     const history = messages.map((m) => ({ role: m.role, content: m.content })).slice(-6);
     setMessages((m) => [...m, { role: "user", content: question }]);
+    setLastQuestion(question);
     setInput("");
     setLoading(true);
     setError(null);
@@ -136,35 +149,56 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
   }, [messages, loading]);
 
   return (
-    <div className="mx-auto grid max-w-7xl gap-6 lg:grid-cols-[1fr_360px]">
-      <div className="flex min-h-[80vh] flex-col">
+    <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+      <div className="flex min-h-[calc(100vh-3rem)] flex-col lg:h-[calc(100vh-3rem)]">
         <PageHeader
           title="Ask Memory"
-          subtitle="Answers come only from your organisation's documents, with sources."
+          subtitle="Answers come only from your organisation's documents, with cited sources."
           action={
             <div className="flex items-center gap-2">
               {messages.length > 0 && (
                 <Button variant="secondary" onClick={newChat}>
-                  <Plus className="h-4 w-4" /> New chat
+                  <Plus className="h-4 w-4" strokeWidth={1.5} />
+                  New chat
                 </Button>
               )}
-              <select className={`${inputClass} w-auto`} value={mode} onChange={(e) => setMode(e.target.value)}>
-                {MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-              </select>
+              <Select
+                aria-label="Search mode"
+                className="w-auto"
+                value={mode}
+                onChange={(e) => setMode(e.target.value)}
+              >
+                {MODES.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </Select>
             </div>
           }
         />
-        <div className="flex-1 space-y-4 overflow-y-auto">
+
+        <div className="flex-1 space-y-4 overflow-y-auto pr-1">
           {messages.length === 0 && (
-            <p className="text-sm text-slate-400">Try: "Why did we choose Razorpay?" or "What changed about the launch date?"</p>
+            <Card className="p-4">
+              <p className="text-[13px] text-[var(--text-muted)]">
+                Try asking: “Why did we choose Razorpay?” or “What changed about the launch date?”
+              </p>
+            </Card>
           )}
+
           {messages.map((m, i) => (
             <div key={i} className={m.role === "user" ? "flex justify-end" : ""}>
               {m.role === "user" ? (
-                <div className="max-w-xl rounded-2xl bg-indigo-500 px-4 py-2 text-sm text-white">{m.content}</div>
+                <div className="max-w-xl rounded-2xl bg-[var(--surface-hover)] px-4 py-2.5 text-[14px] text-[var(--text)]">
+                  {m.content}
+                </div>
               ) : (
-                <Card className="cursor-pointer hover:border-slate-700">
-                  <div className="prose-answer text-sm text-slate-200" onClick={() => m.result && setSelected(m.result)}>
+                <div
+                  className="cursor-pointer py-1"
+                  onClick={() => m.result && setSelected(m.result)}
+                >
+                  <div className="prose-answer text-[14px] text-[var(--text)]">
                     <Markdown
                       components={{
                         a: ({ href, children }) => {
@@ -178,14 +212,14 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
                                   if (m.result) setSelected(m.result);
                                   focusSource(refId);
                                 }}
-                                className="mx-0.5 inline-flex items-center rounded-full bg-indigo-500/20 px-1.5 py-0.5 text-xs font-medium text-indigo-300 hover:bg-indigo-500/30"
+                                className="mx-0.5 inline-flex items-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-hover)] px-1.5 py-0.5 text-[12px] font-medium text-[var(--focus)] hover:border-[var(--focus)]"
                               >
                                 {children}
                               </button>
                             );
                           }
                           return (
-                            <a href={href} target="_blank" rel="noreferrer" className="text-indigo-300 underline">
+                            <a href={href} target="_blank" rel="noreferrer" className="text-[var(--focus)] underline">
                               {children}
                             </a>
                           );
@@ -195,56 +229,74 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
                       {linkCitations(m.content)}
                     </Markdown>
                   </div>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pt-1">
                     {m.result ? (
-                      <p className="text-xs text-slate-500">
-                        {m.result.references.length} sources · {(m.result.latency_ms / 1000).toFixed(1)}s · mode {m.result.mode}
+                      <p className="text-[12px] text-[var(--text-muted)]">
+                        {m.result.references.length} sources · {(m.result.latency_ms / 1000).toFixed(1)}s · mode{" "}
+                        {m.result.mode}
                       </p>
-                    ) : <span />}
-                    <button
-                      type="button"
+                    ) : (
+                      <span />
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       onClick={(e) => {
                         e.stopPropagation();
                         copyAnswer(i, m.content);
                       }}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2 py-1 text-xs text-slate-300 hover:border-slate-500 hover:text-white"
                     >
-                      {copiedIdx === i ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedIdx === i ? (
+                        <Check className="h-3.5 w-3.5 text-[var(--success)]" strokeWidth={1.5} />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      )}
                       {copiedIdx === i ? "Copied" : "Copy"}
-                    </button>
+                    </Button>
                   </div>
+
                   {m.result && m.result.entities.length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {m.result.entities.slice(0, 3).map((e) => {
                         const followUp = `Tell me more about ${e.name}`;
                         return (
-                          <button
+                          <SuggestionChip
                             key={e.name}
-                            type="button"
                             onClick={(ev) => {
                               ev.stopPropagation();
                               send(followUp);
                             }}
-                            className="rounded-full border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:border-indigo-400 hover:text-white"
                           >
                             {followUp}
-                          </button>
+                          </SuggestionChip>
                         );
                       })}
                     </div>
                   )}
-                </Card>
+                </div>
               )}
             </div>
           ))}
+
           {loading && <Spinner label="Searching memory…" />}
-          <ErrorBox error={error} />
+          <ErrorBox
+            error={error}
+            onRetry={lastQuestion ? () => send(lastQuestion) : undefined}
+          />
           <div ref={bottom} />
         </div>
-        <form className="mt-4 flex items-end gap-3" onSubmit={(e) => { e.preventDefault(); send(input); }}>
+
+        <form
+          className="sticky bottom-4 z-20 mt-4 flex items-center gap-2 rounded-full border border-[var(--glass-border)] bg-[var(--glass-bg)] px-3 py-1.5 backdrop-blur-md transition-colors focus-within:border-[var(--border-strong)]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(input);
+          }}
+        >
           <textarea
             rows={1}
-            className={`${inputClass} resize-none`}
+            className="max-h-28 min-h-[36px] flex-1 resize-none bg-transparent px-2 py-1.5 text-[14px] text-[var(--text)] placeholder:text-[var(--text-muted)] outline-none focus:outline-none focus-visible:outline-none"
             placeholder="Ask a question… (Enter to send, Shift+Enter for new line)"
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -256,44 +308,99 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
             }}
           />
           {speechSupported && (
-            <Button type="button" variant="secondary" onClick={toggleVoice} title={listening ? "Stop voice input" : "Ask by voice"}>
-              {listening ? <MicOff className="h-4 w-4 text-rose-400" /> : <Mic className="h-4 w-4" />}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="rounded-full"
+              onClick={toggleVoice}
+              aria-label={listening ? "Stop voice input" : "Ask by voice"}
+              title={listening ? "Stop voice input" : "Ask by voice"}
+            >
+              {listening ? (
+                <MicOff className="h-4 w-4 text-[var(--danger)]" strokeWidth={1.5} />
+              ) : (
+                <Mic className="h-4 w-4" strokeWidth={1.5} />
+              )}
             </Button>
           )}
-          <Button type="submit" loading={loading}><Send className="h-4 w-4" /></Button>
+          <Button type="submit" variant="primary" className="rounded-full px-4" loading={loading} aria-label="Send question">
+            <Send className="h-4 w-4" strokeWidth={1.5} />
+            Ask
+          </Button>
         </form>
       </div>
 
-      <aside className="space-y-4 lg:sticky lg:top-8 lg:h-[85vh] lg:overflow-y-auto">
-        <h2 className="font-medium text-white">Sources</h2>
-        {!selected && <p className="text-sm text-slate-400">Sources for the selected answer appear here.</p>}
-        {selected?.references.map((r) => (
-          <div
-            key={r.reference_id}
-            ref={(el) => { sourceRefs.current[r.reference_id] = el; }}
-          >
-            <Card className={`p-3 transition-colors ${highlightedRef === r.reference_id ? "border-indigo-400 ring-1 ring-indigo-400" : ""}`}>
-              <p className="flex items-center gap-2 text-sm text-slate-100">
-                <FileText className="h-4 w-4 text-indigo-300" /> [{r.reference_id}] {r.file_path}
-              </p>
-              {selected.chunks.filter((c) => c.file_path === r.file_path).slice(0, 1).map((c, i) => (
-                <p key={i} className="mt-2 line-clamp-5 text-xs text-slate-400">{c.content}</p>
-              ))}
-            </Card>
-          </div>
-        ))}
+      <aside className="space-y-4 lg:sticky lg:top-6 lg:h-[85vh] lg:overflow-y-auto">
+        <h2 className="font-display text-[20px] font-medium leading-[1.3] text-[var(--text)]">Sources</h2>
+        {!selected && (
+          <p className="text-[13px] text-[var(--text-muted)]">
+            Sources for the selected answer appear here.
+          </p>
+        )}
+        {selected?.references.map((r) => {
+          const isExpanded = expandedRefs.has(r.reference_id);
+          return (
+            <div
+              key={r.reference_id}
+              ref={(el) => {
+                sourceRefs.current[r.reference_id] = el;
+              }}
+            >
+              <Card
+                className={`cursor-pointer p-3 transition-colors hover:border-[var(--border-strong)] ${
+                  highlightedRef === r.reference_id
+                    ? "border-[var(--focus)] ring-1 ring-[var(--focus)]"
+                    : ""
+                }`}
+                onClick={() =>
+                  setExpandedRefs((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(r.reference_id)) next.delete(r.reference_id);
+                    else next.add(r.reference_id);
+                    return next;
+                  })
+                }
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-[var(--text)]">
+                    <FileText className="h-4 w-4 shrink-0 text-[var(--text-muted)]" strokeWidth={1.5} />
+                    <span className="truncate">
+                      [{r.reference_id}] {r.file_path}
+                    </span>
+                  </p>
+                  <span className="shrink-0 text-[11px] text-[var(--text-muted)]">
+                    {isExpanded ? "Less" : "More"}
+                  </span>
+                </div>
+                {selected.chunks
+                  .filter((c) => c.file_path === r.file_path)
+                  .slice(0, 1)
+                  .map((c, i) => (
+                    <p
+                      key={i}
+                      className={`mt-2 text-[12px] leading-relaxed text-[var(--text-muted)] ${
+                        isExpanded ? "whitespace-pre-wrap" : "line-clamp-4"
+                      }`}
+                    >
+                      {c.content}
+                    </p>
+                  ))}
+              </Card>
+            </div>
+          );
+        })}
         {selected && selected.entities.length > 0 && (
-          <>
-            <h2 className="pt-2 font-medium text-white">Related people & topics</h2>
-            <div className="flex flex-wrap gap-2">
+          <div className="pt-2">
+            <h2 className="font-display mb-2 text-[20px] font-medium leading-[1.3] text-[var(--text)]">Related people & topics</h2>
+            <div className="flex flex-wrap gap-1.5">
               {selected.entities.map((e) => (
-                <span key={e.name} title={e.description}
-                  className="rounded-full border border-slate-700 px-2 py-0.5 text-xs text-slate-300">
-                  {e.name}
+                <span key={e.name} title={e.description}>
+                  <Tag type="neutral">{e.name}</Tag>
                 </span>
               ))}
             </div>
-          </>
+          </div>
         )}
       </aside>
     </div>

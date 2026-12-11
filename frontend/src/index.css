@@ -1,13 +1,143 @@
 @import "tailwindcss";
+@import "./styles/tokens.css";
 
 :root {
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  color-scheme: dark;
+  font-family: var(--font-body);
+  color-scheme: light;
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.55;
+  font-weight: var(--weight-regular);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+.font-display {
+  font-family: var(--font-display);
+}
+
+*:not(input):not(textarea):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-enter {
+  animation: pageEnter 140ms ease-out;
+}
+
+@keyframes menuItemIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.menu-item-enter {
+  animation: menuItemIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.chamfer-card {
+  background: var(--border);
+  padding: 1px;
+  clip-path: polygon(
+    12px 0,
+    calc(100% - 12px) 0,
+    100% 12px,
+    100% calc(100% - 12px),
+    calc(100% - 12px) 100%,
+    12px 100%,
+    0 calc(100% - 12px),
+    0 12px
+  );
+  transition: background-color 150ms ease;
+}
+
+.chamfer-card:hover {
+  background: var(--border-strong);
+}
+
+.chamfer-card-inner {
+  background: rgba(252, 251, 248, 0.92);
+  backdrop-filter: blur(2px);
+  clip-path: polygon(
+    11.5px 0,
+    calc(100% - 11.5px) 0,
+    100% 11.5px,
+    100% calc(100% - 11.5px),
+    calc(100% - 11.5px) 100%,
+    11.5px 100%,
+    0 calc(100% - 11.5px),
+    0 11.5px
+  );
+}
+
+/* Subtle ivory-matched scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
 }
 
 /* Markdown answers */
-.prose-answer p { margin: 0.5rem 0; line-height: 1.6; }
-.prose-answer ul { list-style: disc; padding-left: 1.25rem; margin: 0.5rem 0; }
-.prose-answer ol { list-style: decimal; padding-left: 1.25rem; margin: 0.5rem 0; }
-.prose-answer strong { color: white; }
-.prose-answer h1, .prose-answer h2, .prose-answer h3 { font-weight: 600; margin: 0.75rem 0 0.25rem; color: white; }
+.prose-answer p {
+  margin: 8px 0;
+  line-height: 1.6;
+  color: var(--text);
+}
+.prose-answer ul {
+  list-style: disc;
+  padding-left: 20px;
+  margin: 8px 0;
+}
+.prose-answer ol {
+  list-style: decimal;
+  padding-left: 20px;
+  margin: 8px 0;
+}
+.prose-answer strong {
+  color: var(--text);
+  font-weight: var(--weight-medium);
+}
+.prose-answer h1,
+.prose-answer h2,
+.prose-answer h3 {
+  font-weight: var(--weight-medium);
+  margin: 12px 0 4px;
+  color: var(--text);
+}
+.prose-answer a {
+  color: var(--focus);
+  text-decoration: underline;
+}
