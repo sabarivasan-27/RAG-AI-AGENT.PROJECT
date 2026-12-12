@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import shutil
+import sqlite3
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,6 +47,27 @@ def _safe_rel_path(rel: str) -> Path:
     if not parts:
         raise ValueError(f"Invalid relative path: {rel!r}")
     return Path(*parts)
+
+
+def _verify_legacy_file(rel: Path, path: Path) -> bool:
+    """Validate an unversioned legacy file when its size/sha differs due to an interrupted prior sync."""
+    try:
+        if path.stat().st_size == 0:
+            return False
+        if rel.name == "memory.db":
+            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            try:
+                row = conn.execute("PRAGMA quick_check").fetchone()
+                return bool(row and row[0] == "ok")
+            finally:
+                conn.close()
+        if rel.suffix == ".json":
+            json.loads(path.read_text(encoding="utf-8"))
+            return True
+        path.read_text(encoding="utf-8")
+        return True
+    except Exception:
+        return False
 
 
 class StorageSync:
@@ -128,17 +150,30 @@ class StorageSync:
                 dest = settings.data_dir / safe_rel
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 tmp_part = dest.with_name(f"{dest.name}.part")
-                client.download_file(bucket, f"{DATA_PREFIX}{safe_rel.as_posix()}", str(tmp_part))
+                remote_key = meta.get("key") or f"{DATA_PREFIX}{safe_rel.as_posix()}"
+                client.download_file(bucket, remote_key, str(tmp_part))
 
                 expected_size = meta.get("size")
                 expected_sha = meta.get("sha256")
                 actual_size, actual_sha = _sha256_file(tmp_part)
-                if expected_size is not None and actual_size != expected_size:
-                    tmp_part.unlink(missing_ok=True)
-                    raise RuntimeError(f"Size mismatch restoring {rel}: expected {expected_size}, got {actual_size}")
-                if expected_sha and actual_sha != expected_sha:
-                    tmp_part.unlink(missing_ok=True)
-                    raise RuntimeError(f"Checksum mismatch restoring {rel}")
+                size_mismatch = expected_size is not None and actual_size != expected_size
+                sha_mismatch = bool(expected_sha and actual_sha != expected_sha)
+                if size_mismatch or sha_mismatch:
+                    if not meta.get("key") and _verify_legacy_file(safe_rel, tmp_part):
+                        log.warning(
+                            "Legacy object %s differed from manifest (likely interrupted prior sync) "
+                            "but passed integrity check; restoring and upgrading to immutable keys.",
+                            rel,
+                        )
+                        meta["size"] = actual_size
+                        meta["sha256"] = actual_sha
+                    else:
+                        tmp_part.unlink(missing_ok=True)
+                        if size_mismatch:
+                            raise RuntimeError(
+                                f"Size mismatch restoring {rel}: expected {expected_size}, got {actual_size}"
+                            )
+                        raise RuntimeError(f"Checksum mismatch restoring {rel}")
 
                 os.replace(tmp_part, dest)
                 restored_count += 1
@@ -223,14 +258,19 @@ class StorageSync:
                 continue
             rel = file_path.relative_to(stage).as_posix()
             size, sha256 = _sha256_file(file_path)
-            new_files[rel] = {"size": size, "sha256": sha256}
+            new_files[rel] = {"size": size, "sha256": sha256, "key": f"{DATA_PREFIX}objects/{sha256}"}
 
         uploaded = 0
         for rel, meta in new_files.items():
             prev = prev_files.get(rel)
-            if prev and prev.get("sha256") == meta["sha256"] and prev.get("size") == meta["size"]:
+            if (
+                prev
+                and prev.get("sha256") == meta["sha256"]
+                and prev.get("size") == meta["size"]
+                and prev.get("key") == meta["key"]
+            ):
                 continue
-            client.upload_file(str(stage / rel), bucket, f"{DATA_PREFIX}{rel}")
+            client.upload_file(str(stage / rel), bucket, meta["key"])
             uploaded += 1
 
         next_version = int(self._manifest.get("version") or 0) + 1
