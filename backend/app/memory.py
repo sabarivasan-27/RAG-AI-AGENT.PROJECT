@@ -81,7 +81,7 @@ async def _local_embed(texts: list[str], **_: Any) -> np.ndarray:
                 os.environ.setdefault("MKL_NUM_THREADS", "1")
                 from fastembed import TextEmbedding
 
-                _local_model = await asyncio.to_thread(TextEmbedding, settings.embed_model)
+                _local_model = await asyncio.to_thread(TextEmbedding, settings.embed_model, threads=1)
     vectors = await asyncio.to_thread(lambda: list(_local_model.embed(list(texts))))
     return np.array(vectors, dtype=np.float32)
 

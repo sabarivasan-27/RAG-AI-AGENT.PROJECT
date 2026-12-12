@@ -97,8 +97,9 @@ class TestIngestionAndStorage(unittest.IsolatedAsyncioTestCase):
         fake_insert = AsyncMock(return_value=None)
         fake_sync = AsyncMock(return_value=True)
 
+        api_embed_settings = config.Settings(**{**self.test_settings.__dict__, "embed_provider": "openai"})
         with (
-            patch.object(main, "settings", self.test_settings),
+            patch.object(main, "settings", api_embed_settings),
             patch.object(main, "extract", fake_extract),
             patch.object(main.memory, "insert", fake_insert),
             patch.object(main.storage_sync, "sync_to_storage", fake_sync),
@@ -112,6 +113,17 @@ class TestIngestionAndStorage(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.db.get_document("doc-2")["status"], "failed")
         self.assertIn("missing", self.db.get_document("doc-2")["error"])
         self.assertEqual(fake_extract.await_count, 1)
+
+        # In local fastembed mode, recovery must mark interrupted docs failed rather than OOM-looping on startup
+        (self.uploads_dir / "doc-4.txt").write_text("Local mode doc.", encoding="utf-8")
+        self.db.add_document("doc-4", "Doc 4", "document", None, None, 15)
+        with (
+            patch.object(main, "settings", self.test_settings),
+            patch.object(main.storage_sync, "sync_to_storage", fake_sync),
+        ):
+            requeued_local = await main.recover_interrupted_documents(self.db)
+            self.assertEqual(requeued_local, 0)
+            self.assertEqual(self.db.get_document("doc-4")["status"], "failed")
 
     async def test_successful_ingestion_and_duplicate_prevention(self) -> None:
         (self.uploads_dir / "doc-ok.txt").write_text("Body text", encoding="utf-8")

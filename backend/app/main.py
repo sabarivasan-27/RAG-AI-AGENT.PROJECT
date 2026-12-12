@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import gc
 import json
 import logging
+import os
 import time
 import uuid
+
+os.environ.setdefault("MALLOC_ARENA_MAX", "2")
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -41,13 +45,24 @@ def get_store() -> Store:
     return _store
 
 
+def _trim_memory() -> None:
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await asyncio.to_thread(storage_sync.restore_from_storage)
     settings.uploads_dir.mkdir(parents=True, exist_ok=True)
     store = get_store()
     await memory.start()
-    await recover_interrupted_documents(store)
+    _trim_memory()
+    recovery_task = asyncio.create_task(recover_interrupted_documents(store))
+    _tasks.add(recovery_task)
+    recovery_task.add_done_callback(_tasks.discard)
     try:
         yield
     finally:
@@ -105,26 +120,28 @@ def _schedule_ingest(doc_id: str, title: str, source_type: str,
 
 
 async def recover_interrupted_documents(store: Store) -> int:
-    """Re-queue documents left in 'processing' after an unexpected restart, or mark failed if source is gone."""
+    """Recover documents left in 'processing' after restart without triggering a startup OOM loop."""
     requeued = 0
     marked_failed = 0
+    auto_requeue = settings.embed_provider != "local"
     for d in store.list_documents():
         if d.get("status") != "processing":
             continue
         doc_id = d["id"]
         path = settings.uploads_dir / f"{doc_id}.txt"
-        if path.exists() and path.stat().st_size > 0:
+        if auto_requeue and path.exists() and path.stat().st_size > 0:
             if _schedule_ingest(doc_id, d["title"], d["source_type"], d.get("project"), d.get("doc_date")):
                 requeued += 1
                 log.info("Recovered interrupted document for re-ingestion: doc_id=%s title=%r", doc_id, d["title"])
         else:
-            store.update_document(
-                doc_id,
-                status="failed",
-                error="Interrupted by server restart; source text missing. Please re-upload.",
+            reason = (
+                "Interrupted by server restart; click Retry to resume."
+                if path.exists() and path.stat().st_size > 0
+                else "Interrupted by server restart; source text missing. Please re-upload."
             )
+            store.update_document(doc_id, status="failed", error=reason)
             marked_failed += 1
-            log.warning("Marked interrupted document failed (missing source): doc_id=%s title=%r", doc_id, d["title"])
+            log.warning("Marked interrupted document failed: doc_id=%s title=%r", doc_id, d["title"])
     if marked_failed:
         await storage_sync.sync_to_storage(store, memory)
     if requeued or marked_failed:
@@ -189,7 +206,7 @@ async def _ingest(doc_id: str, title: str, source_type: str,
                               doc_id, title, time.perf_counter() - t0, e)
             finally:
                 text = ""
-                gc.collect()
+                _trim_memory()
             if should_sync:
                 sync_ok = await storage_sync.sync_to_storage(store, memory)
                 log.info("Tigris sync after ingestion: doc_id=%s ok=%s", doc_id, sync_ok)
@@ -315,7 +332,10 @@ async def ask(body: AskIn):
     result = await memory.ask(body.question, body.mode, history)
     store = get_store()
     store.log_query(body.question, body.mode, result["latency_ms"])
-    await storage_sync.sync_to_storage(store, memory)
+    _trim_memory()
+    sync_task = asyncio.create_task(storage_sync.sync_to_storage(store, memory))
+    _tasks.add(sync_task)
+    sync_task.add_done_callback(_tasks.discard)
     return result
 
 
