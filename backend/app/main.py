@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import logging
 import time
@@ -91,13 +92,13 @@ def _require_llm() -> None:
 
 
 # ---------------------------------------------------------------- ingestion
-def _schedule_ingest(doc_id: str, title: str, text: str, source_type: str,
+def _schedule_ingest(doc_id: str, title: str, source_type: str,
                      project: str | None, doc_date: str | None) -> bool:
     if doc_id in _active_doc_ids:
         log.info("Skipping duplicate ingestion schedule: doc_id=%s", doc_id)
         return False
     _active_doc_ids.add(doc_id)
-    task = asyncio.create_task(_ingest(doc_id, title, text, source_type, project, doc_date))
+    task = asyncio.create_task(_ingest(doc_id, title, source_type, project, doc_date))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
     return True
@@ -112,9 +113,8 @@ async def recover_interrupted_documents(store: Store) -> int:
             continue
         doc_id = d["id"]
         path = settings.uploads_dir / f"{doc_id}.txt"
-        text = path.read_text(encoding="utf-8") if path.exists() else ""
-        if text.strip():
-            if _schedule_ingest(doc_id, d["title"], text, d["source_type"], d.get("project"), d.get("doc_date")):
+        if path.exists() and path.stat().st_size > 0:
+            if _schedule_ingest(doc_id, d["title"], d["source_type"], d.get("project"), d.get("doc_date")):
                 requeued += 1
                 log.info("Recovered interrupted document for re-ingestion: doc_id=%s title=%r", doc_id, d["title"])
         else:
@@ -132,7 +132,7 @@ async def recover_interrupted_documents(store: Store) -> int:
     return requeued
 
 
-async def _ingest(doc_id: str, title: str, text: str, source_type: str,
+async def _ingest(doc_id: str, title: str, source_type: str,
                   project: str | None, doc_date: str | None) -> None:
     store = get_store()
     t0 = time.perf_counter()
@@ -144,11 +144,21 @@ async def _ingest(doc_id: str, title: str, text: str, source_type: str,
                 log.info("Skipping already completed document: doc_id=%s", doc_id)
                 return
             log.info("Ingestion started: doc_id=%s title=%r", doc_id, title)
+            text = ""
             try:
+                path = settings.uploads_dir / f"{doc_id}.txt"
+                if not path.exists():
+                    raise FileNotFoundError(f"Source file missing for {doc_id}")
+                text = path.read_text(encoding="utf-8")
+                if not text.strip():
+                    raise ValueError(f"'{title}' has no readable text")
+
                 meta = await extract(text, title, source_type, doc_date, project)
                 header = (f"[{source_type.upper()}] {title}\nDate: {meta['date'] or 'unknown'}\n"
                           f"Project: {meta['project'] or 'unknown'}\n\n")
                 await memory.insert(doc_id, header + text, file_path=title)
+                text = ""
+                del header
                 new_decisions = store.add_decisions(doc_id, meta["decisions"])
                 if new_decisions:
                     try:
@@ -177,9 +187,12 @@ async def _ingest(doc_id: str, title: str, text: str, source_type: str,
                 should_sync = True
                 log.exception("Ingestion failed: doc_id=%s title=%r duration=%.2fs error=%s",
                               doc_id, title, time.perf_counter() - t0, e)
-        if should_sync:
-            sync_ok = await storage_sync.sync_to_storage(store, memory)
-            log.info("Tigris sync after ingestion: doc_id=%s ok=%s", doc_id, sync_ok)
+            finally:
+                text = ""
+                gc.collect()
+            if should_sync:
+                sync_ok = await storage_sync.sync_to_storage(store, memory)
+                log.info("Tigris sync after ingestion: doc_id=%s ok=%s", doc_id, sync_ok)
     finally:
         _active_doc_ids.discard(doc_id)
 
@@ -190,7 +203,7 @@ def _queue(title: str, text: str, source_type: str, project: str | None, doc_dat
     doc_id = f"doc-{uuid.uuid4().hex[:12]}"
     (settings.uploads_dir / f"{doc_id}.txt").write_text(text, encoding="utf-8")
     get_store().add_document(doc_id, title, source_type, project or None, doc_date or None, len(text))
-    _schedule_ingest(doc_id, title, text, source_type, project or None, doc_date or None)
+    _schedule_ingest(doc_id, title, source_type, project or None, doc_date or None)
     return doc_id
 
 
@@ -280,9 +293,8 @@ async def retry_document(doc_id: str):
     path = settings.uploads_dir / f"{doc_id}.txt"
     if not path.exists():
         raise HTTPException(404, "uploaded text file not found")
-    text = path.read_text(encoding="utf-8")
     store.update_document(doc_id, status="processing", error=None)
-    _schedule_ingest(doc_id, doc["title"], text, doc["source_type"], doc["project"], doc["doc_date"])
+    _schedule_ingest(doc_id, doc["title"], doc["source_type"], doc["project"], doc["doc_date"])
     return {"id": doc_id, "status": "processing"}
 
 

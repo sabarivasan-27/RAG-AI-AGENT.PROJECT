@@ -114,7 +114,8 @@ class TestIngestionAndStorage(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fake_extract.await_count, 1)
 
     async def test_successful_ingestion_and_duplicate_prevention(self) -> None:
-        self.db.add_document("doc-ok", "OK Doc", "document", "Atlas", "2026-02-01", 20)
+        (self.uploads_dir / "doc-ok.txt").write_text("Body text", encoding="utf-8")
+        self.db.add_document("doc-ok", "OK Doc", "document", "Atlas", "2026-02-01", 9)
         fake_extract = AsyncMock(
             return_value={"summary": "Summary", "people": [], "date": "2026-02-01", "project": "Atlas", "decisions": []}
         )
@@ -127,17 +128,17 @@ class TestIngestionAndStorage(unittest.IsolatedAsyncioTestCase):
             patch.object(main.memory, "insert", fake_insert),
             patch.object(main.storage_sync, "sync_to_storage", fake_sync),
         ):
-            await main._ingest("doc-ok", "OK Doc", "Body text", "document", "Atlas", "2026-02-01")
+            await main._ingest("doc-ok", "OK Doc", "document", "Atlas", "2026-02-01")
             self.assertEqual(self.db.get_document("doc-ok")["status"], "ready")
             self.assertEqual(fake_sync.await_count, 1)
 
             # Duplicate ingestion of already-ready doc_id must be skipped
-            await main._ingest("doc-ok", "OK Doc", "Body text", "document", "Atlas", "2026-02-01")
+            await main._ingest("doc-ok", "OK Doc", "document", "Atlas", "2026-02-01")
             self.assertEqual(fake_extract.await_count, 1)
 
             # Duplicate active schedule must be skipped
             main._active_doc_ids.add("doc-busy")
-            scheduled = main._schedule_ingest("doc-busy", "Busy", "text", "chat", None, None)
+            scheduled = main._schedule_ingest("doc-busy", "Busy", "chat", None, None)
             self.assertFalse(scheduled)
 
     async def test_failed_document_retry(self) -> None:

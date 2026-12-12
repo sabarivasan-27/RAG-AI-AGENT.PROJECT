@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import shutil
 import time
@@ -75,6 +76,9 @@ async def _local_embed(texts: list[str], **_: Any) -> np.ndarray:
     if _local_model is None:
         async with _local_model_lock:
             if _local_model is None:
+                os.environ.setdefault("OMP_NUM_THREADS", "1")
+                os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+                os.environ.setdefault("MKL_NUM_THREADS", "1")
                 from fastembed import TextEmbedding
 
                 _local_model = await asyncio.to_thread(TextEmbedding, settings.embed_model)

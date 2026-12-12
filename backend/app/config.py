@@ -83,7 +83,7 @@ def load_settings() -> Settings:
         embed_model=_env("EMBED_MODEL", "BAAI/bge-small-en-v1.5"),
         embed_dim=int(_env("EMBED_DIM", "384")),
         send_embed_dim=_env("SEND_EMBED_DIM", "true").lower() == "true",
-        llm_max_async=int(_env("LLM_MAX_ASYNC", "4")),
+        llm_max_async=int(_env("LLM_MAX_ASYNC", "2")),
         data_dir=data_dir,
         cors_origins=[o.strip() for o in _env("CORS_ORIGINS", "http://localhost:5173").split(",") if o.strip()],
         s3_endpoint=_env("R2_ENDPOINT"),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import hashlib
 import json
 import logging
@@ -169,7 +170,9 @@ class StorageSync:
 
         async with self._lock:
             try:
-                with tempfile.TemporaryDirectory(prefix="retrivix-sync-") as tmp_root:
+                sync_tmp_root = settings.data_dir / ".sync_tmp"
+                sync_tmp_root.mkdir(parents=True, exist_ok=True)
+                with tempfile.TemporaryDirectory(prefix="stage-", dir=sync_tmp_root) as tmp_root:
                     stage = Path(tmp_root)
 
                     # 1. Consistent SQLite online backup
@@ -192,6 +195,7 @@ class StorageSync:
                         await asyncio.to_thread(shutil.copy2, eval_path, stage / "eval_results.json")
 
                     uploaded, deleted = await asyncio.to_thread(self._upload_snapshot_sync, stage)
+                    gc.collect()
                     self._last_sync_ok = True
                     self._last_sync_at = _now_iso()
                     self._last_error = None
@@ -242,15 +246,8 @@ class StorageSync:
             ContentType="application/json",
         )
 
-        # Safely delete only keys that were in the previous verified manifest and removed locally
+        # Preserve existing remote data; do not delete remote objects during sync.
         deleted = 0
-        removed_keys = [rel for rel in prev_files if rel not in new_files]
-        if removed_keys:
-            for i in range(0, len(removed_keys), 1000):
-                batch = [{"Key": f"{DATA_PREFIX}{rel}"} for rel in removed_keys[i : i + 1000]]
-                client.delete_objects(Bucket=bucket, Delete={"Objects": batch, "Quiet": True})
-                deleted += len(batch)
-
         self._manifest = next_manifest
         return uploaded, deleted
 
