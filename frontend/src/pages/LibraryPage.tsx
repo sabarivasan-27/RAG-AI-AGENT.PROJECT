@@ -10,6 +10,7 @@ import {
   ErrorBox,
   Input,
   PageHeader,
+  RubberBand,
   Select,
   Spinner,
   Tag,
@@ -26,6 +27,7 @@ export default function LibraryPage() {
   const [note, setNote] = useState({ title: "", text: "" });
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<Doc | null>(null);
+  const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<Doc | null>(null);
   const [dragging, setDragging] = useState(false);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<SourceType | "all">("all");
@@ -106,7 +108,7 @@ export default function LibraryPage() {
   );
 
   return (
-    <div className="space-y-6">
+    <RubberBand className="space-y-6">
       <PageHeader
         title="Library"
         subtitle="Add meetings, emails, chats, reports and documents. Each one is indexed into the graph and its decisions are captured."
@@ -325,12 +327,10 @@ export default function LibraryPage() {
                             size="sm"
                             title="Delete"
                             aria-label={`Delete ${d.title}`}
-                            onClick={() => {
-                              if (confirm(`Remove "${d.title}" from memory?`))
-                                run(() => api.deleteDocument(d.id));
-                            }}
+                            className="hover:border-[var(--tag-decision-border)] hover:bg-[var(--tag-decision-bg)] hover:text-[var(--danger)]"
+                            onClick={() => setConfirmDeleteDoc(d)}
                           >
-                            <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+                            <Trash2 className="h-4 w-4" strokeWidth={1.6} />
                           </Button>
                         </div>
                       </td>
@@ -340,6 +340,49 @@ export default function LibraryPage() {
               </tbody>
             </table>
           </Card>
+        </div>
+      )}
+
+      {confirmDeleteDoc && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4 backdrop-blur-[2px]"
+          onClick={() => setConfirmDeleteDoc(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-dialog-title"
+            className="w-full max-w-md rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[0_16px_40px_rgba(24,24,27,0.14)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2
+              id="delete-dialog-title"
+              className="font-display text-[20px] font-medium leading-[1.3] text-[var(--text)]"
+            >
+              Delete file?
+            </h2>
+            <p className="mt-2 text-[14px] leading-[1.5] text-[var(--text-muted)]">
+              Are you sure you want to remove{" "}
+              <span className="font-semibold text-[var(--text)]">"{confirmDeleteDoc.title}"</span> from memory?
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setConfirmDeleteDoc(null)}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                className="border-transparent bg-[var(--danger)] text-white hover:opacity-90"
+                loading={busy}
+                onClick={() => {
+                  const targetId = confirmDeleteDoc.id;
+                  setConfirmDeleteDoc(null);
+                  run(() => api.deleteDocument(targetId));
+                }}
+              >
+                Delete
+              </Button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -391,6 +434,6 @@ export default function LibraryPage() {
           </div>
         </div>
       )}
-    </div>
+    </RubberBand>
   );
 }

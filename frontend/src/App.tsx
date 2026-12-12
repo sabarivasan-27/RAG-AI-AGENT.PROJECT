@@ -66,21 +66,12 @@ function readHash(): { page: PageId; arg?: string } {
 
 export default function App() {
   const [route, setRoute] = useState(readHash);
-  const [llmOk, setLlmOk] = useState<boolean | null>(null);
-  const [ai, setAi] = useState<{ provider?: string; model: string } | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [docCount, setDocCount] = useState<number | null>(null);
 
   const checkHealth = () => {
-    api
-      .health()
-      .then((h) => {
-        setLlmOk(h.llm_configured);
-        setAi(h);
-      })
-      .catch(() => setLlmOk(false));
     api
       .stats()
       .then((s) => setDocCount(s.documents))
@@ -185,7 +176,7 @@ export default function App() {
             }`}
           >
             <span className="flex items-center gap-2.5">
-              <Menu className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+              <Menu className="h-4 w-4 shrink-0" strokeWidth={1.85} />
               <span className={collapsed ? "md:hidden" : ""}>Menu</span>
             </span>
             {!collapsed &&
@@ -208,15 +199,15 @@ export default function App() {
                     title={collapsed ? label : undefined}
                     aria-current={active ? "page" : undefined}
                     style={{ animationDelay: `${idx * 45}ms` }}
-                    className={`menu-item-enter flex items-center gap-3 rounded-[var(--radius-sm)] px-3 py-2 text-left text-[13px] font-medium transition-colors ${
+                    className={`menu-item-enter flex items-center gap-3 rounded-[var(--radius-sm)] px-3 py-2 text-left text-[13px] transition-colors ${
                       collapsed ? "md:justify-center md:px-2" : ""
                     } ${
                       active
-                        ? "border-l-2 border-[var(--text)] bg-[var(--surface-hover)] text-[var(--text)]"
-                        : "border-l-2 border-transparent text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
+                        ? "border-l-2 border-[var(--text)] bg-[var(--surface-hover)] font-semibold text-[var(--text)]"
+                        : "border-l-2 border-transparent font-medium text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
                     }`}
                   >
-                    <Icon className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+                    <Icon className="h-4 w-4 shrink-0" strokeWidth={active ? 2.1 : 1.85} />
                     <span className={`flex-1 truncate ${collapsed ? "md:hidden" : ""}`}>{label}</span>
                     {id === "library" && docCount !== null && !collapsed && (
                       <span className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[11px] font-normal text-[var(--text-muted)]">
@@ -227,29 +218,6 @@ export default function App() {
                 );
               })}
             </nav>
-          )}
-        </div>
-
-        <div className={`border-t border-[var(--border)] p-3 text-[12px] text-[var(--text-muted)] ${collapsed ? "md:flex md:justify-center md:p-2" : ""}`}>
-          {llmOk === null ? (
-            <span className={collapsed ? "md:hidden" : ""}>Checking backend…</span>
-          ) : llmOk ? (
-            <div className="space-y-0.5">
-              <p className="flex items-center gap-2 text-[var(--text)]">
-                <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--success)]" />
-                <span className={collapsed ? "md:hidden" : ""}>AI connected</span>
-              </p>
-              {ai && (
-                <p className={`truncate text-[12px] text-[var(--text-muted)] ${collapsed ? "md:hidden" : ""}`}>
-                  {ai.provider ?? "AI"} · {ai.model}
-                </p>
-              )}
-            </div>
-          ) : (
-            <p className="flex items-center gap-2 text-[var(--text)]">
-              <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--danger)]" />
-              <span className={collapsed ? "md:hidden" : ""}>Backend offline</span>
-            </p>
           )}
         </div>
       </aside>

@@ -1,4 +1,4 @@
-import { Check, Copy, FileText, Mic, MicOff, Plus, Send } from "lucide-react";
+import { Check, Copy, FileText, Mic, MicOff, Plus, Send, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { api, type AskResult } from "../api";
@@ -59,6 +59,7 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
   const [selected, setSelected] = useState<AskResult | null>(null);
   const [highlightedRef, setHighlightedRef] = useState<string | null>(null);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [feedback, setFeedback] = useState<Record<number, "like" | "dislike">>({});
   const [listening, setListening] = useState(false);
   const [expandedRefs, setExpandedRefs] = useState<Set<string>>(new Set());
   const asked = useRef(false);
@@ -212,9 +213,9 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
                                   if (m.result) setSelected(m.result);
                                   focusSource(refId);
                                 }}
-                                className="mx-0.5 inline-flex items-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-hover)] px-1.5 py-0.5 text-[12px] font-medium text-[var(--focus)] hover:border-[var(--focus)]"
+                                className="mx-0.5 inline-flex h-[18px] min-w-[18px] -translate-y-[1px] items-center justify-center rounded-full border border-[rgba(37,99,235,0.28)] bg-[rgba(37,99,235,0.12)] px-1.5 text-[11px] font-semibold leading-none tabular-nums text-[#1D4ED8] shadow-[0_1px_4px_rgba(37,99,235,0.12)] backdrop-blur-md transition-all duration-150 hover:-translate-y-[1.5px] hover:border-[rgba(37,99,235,0.45)] hover:bg-[rgba(37,99,235,0.20)] hover:shadow-[0_3px_10px_rgba(37,99,235,0.20)]"
                               >
-                                {children}
+                                {refId}
                               </button>
                             );
                           }
@@ -230,7 +231,7 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
                     </Markdown>
                   </div>
 
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-1">
                     {m.result ? (
                       <p className="text-[12px] text-[var(--text-muted)]">
                         {m.result.references.length} sources · {(m.result.latency_ms / 1000).toFixed(1)}s · mode{" "}
@@ -239,21 +240,85 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
                     ) : (
                       <span />
                     )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        copyAnswer(i, m.content);
-                      }}
+                    <div
+                      className="inline-flex items-center gap-1 rounded-full border border-[rgba(24,24,27,0.10)] bg-[rgba(252,251,248,0.88)] p-1 shadow-[0_2px_8px_rgba(24,24,27,0.04)] backdrop-blur-sm"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      {copiedIdx === i ? (
-                        <Check className="h-3.5 w-3.5 text-[var(--success)]" strokeWidth={1.5} />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      )}
-                      {copiedIdx === i ? "Copied" : "Copy"}
-                    </Button>
+                      <button
+                        type="button"
+                        aria-label="Like response"
+                        title="Like response"
+                        aria-pressed={feedback[i] === "like"}
+                        onClick={() =>
+                          setFeedback((prev) => {
+                            const next = { ...prev };
+                            if (next[i] === "like") delete next[i];
+                            else next[i] = "like";
+                            return next;
+                          })
+                        }
+                        className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-all ${
+                          feedback[i] === "like"
+                            ? "border-transparent bg-[var(--accent)] text-[var(--accent-text)]"
+                            : "border-transparent text-[var(--text-muted)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)]"
+                        }`}
+                      >
+                        <ThumbsUp
+                          className="h-3.5 w-3.5"
+                          strokeWidth={1.75}
+                          fill={feedback[i] === "like" ? "currentColor" : "none"}
+                        />
+                        {feedback[i] === "like" && <span>Liked</span>}
+                      </button>
+
+                      <button
+                        type="button"
+                        aria-label="Dislike response"
+                        title="Dislike response"
+                        aria-pressed={feedback[i] === "dislike"}
+                        onClick={() =>
+                          setFeedback((prev) => {
+                            const next = { ...prev };
+                            if (next[i] === "dislike") delete next[i];
+                            else next[i] = "dislike";
+                            return next;
+                          })
+                        }
+                        className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-all ${
+                          feedback[i] === "dislike"
+                            ? "border-transparent bg-[var(--accent)] text-[var(--accent-text)]"
+                            : "border-transparent text-[var(--text-muted)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)]"
+                        }`}
+                      >
+                        <ThumbsDown
+                          className="h-3.5 w-3.5"
+                          strokeWidth={1.75}
+                          fill={feedback[i] === "dislike" ? "currentColor" : "none"}
+                        />
+                        {feedback[i] === "dislike" && <span>Disliked</span>}
+                      </button>
+
+                      <span className="mx-0.5 h-3.5 w-px bg-[var(--border)]" aria-hidden="true" />
+
+                      <button
+                        type="button"
+                        aria-label="Copy response"
+                        title="Copy response"
+                        onClick={() => copyAnswer(i, m.content)}
+                        className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-all ${
+                          copiedIdx === i
+                            ? "border-transparent bg-[var(--accent)] text-[var(--accent-text)]"
+                            : "border-transparent text-[var(--text-muted)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)]"
+                        }`}
+                      >
+                        {copiedIdx === i ? (
+                          <Check className="h-3.5 w-3.5" strokeWidth={1.85} />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        )}
+                        <span>{copiedIdx === i ? "Copied" : "Copy"}</span>
+                      </button>
+                    </div>
                   </div>
 
                   {m.result && m.result.entities.length > 0 && (
@@ -331,10 +396,10 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
         </form>
       </div>
 
-      <aside className="space-y-4 lg:sticky lg:top-6 lg:h-[85vh] lg:overflow-y-auto">
+      <aside className="space-y-3.5 pr-1.5 lg:sticky lg:top-6 lg:h-[85vh] lg:overflow-y-auto">
         <h2 className="font-display text-[20px] font-medium leading-[1.3] text-[var(--text)]">Sources</h2>
         {!selected && (
-          <p className="text-[13px] text-[var(--text-muted)]">
+          <p className="text-[13px] leading-[1.4] text-[var(--text-muted)]">
             Sources for the selected answer appear here.
           </p>
         )}
@@ -348,9 +413,9 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
               }}
             >
               <Card
-                className={`cursor-pointer p-3 transition-colors hover:border-[var(--border-strong)] ${
+                className={`group cursor-pointer rounded-[12px] border-[rgba(24,24,27,0.10)] bg-[rgba(252,251,248,0.82)] p-3.5 backdrop-blur-md shadow-[0_2px_8px_rgba(24,24,27,0.04),0_1px_2px_rgba(24,24,27,0.03)] transition-all duration-150 hover:-translate-y-[1px] hover:border-[rgba(24,24,27,0.20)] hover:bg-[rgba(252,251,248,0.96)] hover:shadow-[0_8px_20px_rgba(24,24,27,0.07),0_2px_6px_rgba(24,24,27,0.04)] ${
                   highlightedRef === r.reference_id
-                    ? "border-[var(--focus)] ring-1 ring-[var(--focus)]"
+                    ? "border-[rgba(37,99,235,0.45)] ring-2 ring-[rgba(37,99,235,0.12)] shadow-[0_8px_24px_rgba(37,99,235,0.08)]"
                     : ""
                 }`}
                 onClick={() =>
@@ -363,13 +428,16 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
                 }
               >
                 <div className="flex items-center justify-between gap-2">
-                  <p className="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-[var(--text)]">
-                    <FileText className="h-4 w-4 shrink-0 text-[var(--text-muted)]" strokeWidth={1.5} />
-                    <span className="truncate">
-                      [{r.reference_id}] {r.file_path}
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="inline-flex h-5 min-w-[24px] shrink-0 items-center justify-center rounded-full border border-[rgba(24,24,27,0.10)] bg-[rgba(24,24,27,0.04)] px-1.5 text-[11px] font-semibold tabular-nums text-[var(--text)]">
+                      {r.reference_id}
                     </span>
-                  </p>
-                  <span className="shrink-0 text-[11px] text-[var(--text-muted)]">
+                    <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" strokeWidth={1.6} />
+                    <span className="truncate text-[13px] font-semibold text-[var(--text)]">
+                      {r.file_path}
+                    </span>
+                  </div>
+                  <span className="shrink-0 rounded-full border border-[rgba(24,24,27,0.08)] bg-[rgba(24,24,27,0.03)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)] transition-colors group-hover:border-[rgba(24,24,27,0.15)] group-hover:text-[var(--text)]">
                     {isExpanded ? "Less" : "More"}
                   </span>
                 </div>
@@ -379,7 +447,7 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
                   .map((c, i) => (
                     <p
                       key={i}
-                      className={`mt-2 text-[12px] leading-relaxed text-[var(--text-muted)] ${
+                      className={`mt-2.5 border-t border-[rgba(24,24,27,0.07)] pt-2.5 text-[12.5px] leading-[1.55] text-[var(--text-muted)] ${
                         isExpanded ? "whitespace-pre-wrap" : "line-clamp-4"
                       }`}
                     >

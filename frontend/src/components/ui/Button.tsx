@@ -15,7 +15,7 @@ const variantClasses: Record<ButtonVariant, string> = {
   secondary:
     "bg-transparent text-[var(--text)] border border-[var(--border)] hover:bg-[var(--surface-hover)] hover:border-[var(--border-strong)]",
   ghost:
-    "bg-transparent text-[var(--text-muted)] border border-transparent hover:bg-[var(--surface-hover)] hover:text-[var(--text)]",
+    "bg-transparent text-[var(--text-muted)] border border-transparent hover:border-[var(--border)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]",
   danger:
     "bg-transparent text-[var(--danger)] border border-[var(--border)] hover:bg-[var(--surface-hover)] hover:border-[var(--danger)]",
 };

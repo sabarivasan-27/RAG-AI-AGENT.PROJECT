@@ -10,6 +10,7 @@ import {
   ErrorBox,
   Input,
   PageHeader,
+  RubberBand,
   Select,
   Tag,
 } from "../components/ui";
@@ -116,7 +117,7 @@ export default function TimelinePage({ navigate }: { navigate: Navigate }) {
   };
 
   return (
-    <div className="space-y-6">
+    <RubberBand className="space-y-6">
       <PageHeader
         title="Decision Timeline"
         subtitle="Every decision captured from meetings, emails and chats: what was decided, by whom, when, and why."
@@ -267,6 +268,6 @@ export default function TimelinePage({ navigate }: { navigate: Navigate }) {
           ))}
         </div>
       )}
-    </div>
+    </RubberBand>
   );
 }

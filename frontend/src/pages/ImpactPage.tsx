@@ -8,6 +8,7 @@ import {
   EmptyState,
   ErrorBox,
   PageHeader,
+  RubberBand,
   Spinner,
   StatCard,
   StatCardSkeleton,
@@ -53,7 +54,7 @@ export default function ImpactPage() {
   const s = r?.summary;
 
   return (
-    <div className="space-y-6">
+    <RubberBand className="space-y-6">
       <PageHeader
         title="Impact"
         subtitle={`Measured on ${s?.questions ?? 16} real questions about the demo company: Retrivix vs. searching files by keyword.`}
@@ -260,6 +261,6 @@ export default function ImpactPage() {
           </p>
         </>
       )}
-    </div>
+    </RubberBand>
   );
 }

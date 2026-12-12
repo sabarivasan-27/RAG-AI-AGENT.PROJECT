@@ -29,7 +29,7 @@ export function ErrorBox({
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--danger)] bg-[var(--tag-decision-bg)] px-4 py-3 text-[13px] text-[var(--text)]"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--tag-decision-border)] bg-[var(--tag-decision-bg)] px-4 py-3 text-[13px] text-[var(--text)]"
     >
       <div className="flex items-center gap-2.5">
         <AlertCircle className="h-4 w-4 shrink-0 text-[var(--danger)]" strokeWidth={1.5} />

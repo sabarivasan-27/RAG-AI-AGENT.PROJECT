@@ -4,6 +4,7 @@ export { EmptyState } from "./EmptyState";
 export { ErrorBox } from "./ErrorBox";
 export { DateInput, Input, Select, Textarea, inputClass, textareaClass } from "./Input";
 export { PageHeader } from "./PageHeader";
+export { RubberBand } from "./RubberBand";
 export { CardSkeleton, Skeleton, StatCardSkeleton } from "./Skeleton";
 export { Spinner } from "./Spinner";
 export { Stat, StatCard } from "./StatCard";

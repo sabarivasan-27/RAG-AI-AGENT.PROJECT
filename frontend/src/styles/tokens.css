@@ -3,8 +3,8 @@
   --bg: #F6F4EF;
   --surface: #FCFBF8;
   --surface-hover: #EFECE5;
-  --border: #E2DFD7;
-  --border-strong: #CCC8BE;
+  --border: rgba(24, 24, 27, 0.12);
+  --border-strong: rgba(24, 24, 27, 0.22);
   --text: #18181B;
   --text-muted: #5C5B57;
   --accent: #18181B;
