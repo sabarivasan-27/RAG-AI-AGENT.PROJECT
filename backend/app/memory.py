@@ -21,22 +21,29 @@ from lightrag import LightRAG, QueryParam
 from lightrag.kg.shared_storage import initialize_pipeline_status
 from lightrag.llm.openai import openai_complete_if_cache, openai_embed
 from lightrag.utils import EmbeddingFunc
-from openai import AsyncOpenAI, RateLimitError
+from openai import APITimeoutError, AsyncOpenAI, RateLimitError
 
 from app.config import settings
 
 MODES = ("mix", "hybrid", "local", "global", "naive")
 
 
+LLM_TIMEOUT_SECONDS = 60.0
+
+
 async def _with_backoff(call):
-    """Free/hackathon keys hit per-minute limits (429 "retry after 60 seconds"). Wait and try again."""
-    for attempt in range(5):
+    """Free/hackathon keys hit per-minute limits (429) or transient timeouts. Retry with bounded backoff."""
+    for attempt in range(4):
         try:
             return await call()
         except RateLimitError:
-            if attempt == 4:
+            if attempt == 3:
                 raise
             await asyncio.sleep(15 * (attempt + 1))
+        except (APITimeoutError, asyncio.TimeoutError):
+            if attempt >= 2:
+                raise
+            await asyncio.sleep(2 * (attempt + 1))
 
 
 def _llm_extra() -> dict:
@@ -45,7 +52,7 @@ def _llm_extra() -> dict:
 
 async def _llm(prompt: str, system_prompt: str | None = None, history_messages=None,
                keyword_extraction: bool = False, **kwargs: Any) -> str:
-    kwargs = {**_llm_extra(), **kwargs}
+    kwargs = {"timeout": LLM_TIMEOUT_SECONDS, **_llm_extra(), **kwargs}
     return await _with_backoff(lambda: openai_complete_if_cache(
         settings.llm_model,
         prompt,
@@ -59,15 +66,18 @@ async def _llm(prompt: str, system_prompt: str | None = None, history_messages=N
 
 
 _local_model = None
+_local_model_lock = asyncio.Lock()
 
 
 async def _local_embed(texts: list[str], **_: Any) -> np.ndarray:
-    """Small ONNX embedding model on the CPU (fastembed). Downloads ~130 MB once, then works offline."""
+    """Small ONNX embedding model on the CPU (fastembed). Loads and runs off the event loop."""
     global _local_model
     if _local_model is None:
-        from fastembed import TextEmbedding
+        async with _local_model_lock:
+            if _local_model is None:
+                from fastembed import TextEmbedding
 
-        _local_model = TextEmbedding(settings.embed_model)
+                _local_model = await asyncio.to_thread(TextEmbedding, settings.embed_model)
     vectors = await asyncio.to_thread(lambda: list(_local_model.embed(list(texts))))
     return np.array(vectors, dtype=np.float32)
 
@@ -93,7 +103,11 @@ def _embedding_func() -> EmbeddingFunc:
 class Memory:
     def __init__(self) -> None:
         self.rag: LightRAG | None = None
-        self._client = AsyncOpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key or "missing")
+        self._client = AsyncOpenAI(
+            base_url=settings.llm_base_url,
+            api_key=settings.llm_api_key or "missing",
+            timeout=LLM_TIMEOUT_SECONDS,
+        )
         # LightRAG processes one ingestion pipeline at a time; serialising our calls keeps
         # each document's "ready" status truthful.
         self._ingest_lock = asyncio.Lock()

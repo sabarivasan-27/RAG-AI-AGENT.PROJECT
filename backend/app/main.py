@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 import uuid
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -26,6 +27,7 @@ _store: Store | None = None
 _ingest_sem = asyncio.Semaphore(1)
 SOURCE_TYPES = ("meeting", "email", "chat", "document", "report", "decision")
 _tasks: set[asyncio.Task] = set()
+_active_doc_ids: set[str] = set()
 _eval_state = {"running": False, "error": None}
 
 
@@ -44,6 +46,7 @@ async def lifespan(app: FastAPI):
     settings.uploads_dir.mkdir(parents=True, exist_ok=True)
     store = get_store()
     await memory.start()
+    await recover_interrupted_documents(store)
     try:
         yield
     finally:
@@ -88,41 +91,97 @@ def _require_llm() -> None:
 
 
 # ---------------------------------------------------------------- ingestion
+def _schedule_ingest(doc_id: str, title: str, text: str, source_type: str,
+                     project: str | None, doc_date: str | None) -> bool:
+    if doc_id in _active_doc_ids:
+        log.info("Skipping duplicate ingestion schedule: doc_id=%s", doc_id)
+        return False
+    _active_doc_ids.add(doc_id)
+    task = asyncio.create_task(_ingest(doc_id, title, text, source_type, project, doc_date))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+    return True
+
+
+async def recover_interrupted_documents(store: Store) -> int:
+    """Re-queue documents left in 'processing' after an unexpected restart, or mark failed if source is gone."""
+    requeued = 0
+    marked_failed = 0
+    for d in store.list_documents():
+        if d.get("status") != "processing":
+            continue
+        doc_id = d["id"]
+        path = settings.uploads_dir / f"{doc_id}.txt"
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        if text.strip():
+            if _schedule_ingest(doc_id, d["title"], text, d["source_type"], d.get("project"), d.get("doc_date")):
+                requeued += 1
+                log.info("Recovered interrupted document for re-ingestion: doc_id=%s title=%r", doc_id, d["title"])
+        else:
+            store.update_document(
+                doc_id,
+                status="failed",
+                error="Interrupted by server restart; source text missing. Please re-upload.",
+            )
+            marked_failed += 1
+            log.warning("Marked interrupted document failed (missing source): doc_id=%s title=%r", doc_id, d["title"])
+    if marked_failed:
+        await storage_sync.sync_to_storage(store, memory)
+    if requeued or marked_failed:
+        log.info("Startup recovery summary: requeued=%d marked_failed=%d", requeued, marked_failed)
+    return requeued
+
+
 async def _ingest(doc_id: str, title: str, text: str, source_type: str,
                   project: str | None, doc_date: str | None) -> None:
     store = get_store()
-    async with _ingest_sem:
-        try:
-            meta = await extract(text, title, source_type, doc_date, project)
-            header = (f"[{source_type.upper()}] {title}\nDate: {meta['date'] or 'unknown'}\n"
-                      f"Project: {meta['project'] or 'unknown'}\n\n")
-            await memory.insert(doc_id, header + text, file_path=title)
-            new_decisions = store.add_decisions(doc_id, meta["decisions"])
-            if new_decisions:
-                try:
-                    all_decisions = store.list_decisions()
-                    new_ids = {d["id"] for d in new_decisions}
-                    by_project: dict[str, list[dict]] = {}
-                    for d in new_decisions:
-                        if d.get("project"):
-                            by_project.setdefault(d["project"], []).append(d)
-                    for proj, proj_new in by_project.items():
-                        proj_older = [
-                            d for d in all_decisions
-                            if d["id"] not in new_ids and d.get("project") == proj
-                        ]
-                        if proj_older:
-                            links = await link_superseded(proj_new, proj_older)
-                            store.mark_superseded(links)
-                except Exception:
-                    log.exception("link_superseded failed for %s", title)
-            store.update_document(doc_id, status="ready", summary=meta["summary"], people=meta["people"],
-                                  doc_date=meta["date"], project=meta["project"], error=None)
-        except Exception as e:
-            log.exception("ingest failed for %s", title)
-            store.update_document(doc_id, status="failed", error=str(e)[:500])
-        finally:
-            await storage_sync.sync_to_storage(store, memory)
+    t0 = time.perf_counter()
+    should_sync = False
+    try:
+        async with _ingest_sem:
+            existing = store.get_document(doc_id)
+            if existing and existing.get("status") == "ready":
+                log.info("Skipping already completed document: doc_id=%s", doc_id)
+                return
+            log.info("Ingestion started: doc_id=%s title=%r", doc_id, title)
+            try:
+                meta = await extract(text, title, source_type, doc_date, project)
+                header = (f"[{source_type.upper()}] {title}\nDate: {meta['date'] or 'unknown'}\n"
+                          f"Project: {meta['project'] or 'unknown'}\n\n")
+                await memory.insert(doc_id, header + text, file_path=title)
+                new_decisions = store.add_decisions(doc_id, meta["decisions"])
+                if new_decisions:
+                    try:
+                        all_decisions = store.list_decisions()
+                        new_ids = {d["id"] for d in new_decisions}
+                        by_project: dict[str, list[dict]] = {}
+                        for d in new_decisions:
+                            if d.get("project"):
+                                by_project.setdefault(d["project"], []).append(d)
+                        for proj, proj_new in by_project.items():
+                            proj_older = [
+                                d for d in all_decisions
+                                if d["id"] not in new_ids and d.get("project") == proj
+                            ]
+                            if proj_older:
+                                links = await link_superseded(proj_new, proj_older)
+                                store.mark_superseded(links)
+                    except Exception:
+                        log.exception("link_superseded failed: doc_id=%s title=%r", doc_id, title)
+                store.update_document(doc_id, status="ready", summary=meta["summary"], people=meta["people"],
+                                      doc_date=meta["date"], project=meta["project"], error=None)
+                should_sync = True
+                log.info("Ingestion completed: doc_id=%s status=ready duration=%.2fs", doc_id, time.perf_counter() - t0)
+            except Exception as e:
+                store.update_document(doc_id, status="failed", error=str(e)[:500])
+                should_sync = True
+                log.exception("Ingestion failed: doc_id=%s title=%r duration=%.2fs error=%s",
+                              doc_id, title, time.perf_counter() - t0, e)
+        if should_sync:
+            sync_ok = await storage_sync.sync_to_storage(store, memory)
+            log.info("Tigris sync after ingestion: doc_id=%s ok=%s", doc_id, sync_ok)
+    finally:
+        _active_doc_ids.discard(doc_id)
 
 
 def _queue(title: str, text: str, source_type: str, project: str | None, doc_date: str | None) -> str:
@@ -131,9 +190,7 @@ def _queue(title: str, text: str, source_type: str, project: str | None, doc_dat
     doc_id = f"doc-{uuid.uuid4().hex[:12]}"
     (settings.uploads_dir / f"{doc_id}.txt").write_text(text, encoding="utf-8")
     get_store().add_document(doc_id, title, source_type, project or None, doc_date or None, len(text))
-    task = asyncio.create_task(_ingest(doc_id, title, text, source_type, project or None, doc_date or None))
-    _tasks.add(task)
-    task.add_done_callback(_tasks.discard)
+    _schedule_ingest(doc_id, title, text, source_type, project or None, doc_date or None)
     return doc_id
 
 
@@ -225,11 +282,7 @@ async def retry_document(doc_id: str):
         raise HTTPException(404, "uploaded text file not found")
     text = path.read_text(encoding="utf-8")
     store.update_document(doc_id, status="processing", error=None)
-    task = asyncio.create_task(
-        _ingest(doc_id, doc["title"], text, doc["source_type"], doc["project"], doc["doc_date"])
-    )
-    _tasks.add(task)
-    task.add_done_callback(_tasks.discard)
+    _schedule_ingest(doc_id, doc["title"], text, doc["source_type"], doc["project"], doc["doc_date"])
     return {"id": doc_id, "status": "processing"}
 
 
