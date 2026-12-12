@@ -69,8 +69,17 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Organisational Memory API", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins,
-                   allow_methods=["*"], allow_headers=["*"])
+_allowed_origins = list(dict.fromkeys([
+    "https://retrivix-frontend.onrender.com",
+    *(o.rstrip("/") for o in settings.cors_origins if o.strip()),
+]))
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_allowed_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 def _require_llm() -> None:
