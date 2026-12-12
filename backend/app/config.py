@@ -39,6 +39,20 @@ class Settings:
     llm_max_async: int
     data_dir: Path
     cors_origins: list[str]
+    s3_endpoint: str
+    s3_bucket: str
+    s3_access_key_id: str
+    s3_secret_access_key: str
+    s3_region: str
+
+    @property
+    def object_storage_enabled(self) -> bool:
+        return bool(
+            self.s3_endpoint
+            and self.s3_bucket
+            and self.s3_access_key_id
+            and self.s3_secret_access_key
+        )
 
     @property
     def rag_dir(self) -> Path:
@@ -72,6 +86,11 @@ def load_settings() -> Settings:
         llm_max_async=int(_env("LLM_MAX_ASYNC", "4")),
         data_dir=data_dir,
         cors_origins=[o.strip() for o in _env("CORS_ORIGINS", "http://localhost:5173").split(",") if o.strip()],
+        s3_endpoint=_env("R2_ENDPOINT"),
+        s3_bucket=_env("R2_BUCKET"),
+        s3_access_key_id=_env("R2_ACCESS_KEY_ID"),
+        s3_secret_access_key=_env("R2_SECRET_ACCESS_KEY"),
+        s3_region=_env("R2_REGION", "auto"),
     )
 
 

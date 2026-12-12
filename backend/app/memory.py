@@ -9,8 +9,10 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import shutil
 import time
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -126,6 +128,17 @@ class Memory:
     async def delete(self, doc_id: str) -> None:
         async with self._ingest_lock:
             await self.rag.adelete_by_doc_id(doc_id)
+
+    async def snapshot_rag_to(self, dest_dir: Path) -> None:
+        """Copy LightRAG storage files into dest_dir while holding _ingest_lock so no writes are active."""
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        async with self._ingest_lock:
+            if not settings.rag_dir.exists():
+                return
+            for item in settings.rag_dir.iterdir():
+                if not item.is_file() or item.name.endswith(".lock"):
+                    continue
+                await asyncio.to_thread(shutil.copy2, item, dest_dir / item.name)
 
     # ---------- retrieval ----------
     async def ask(self, question: str, mode: str = "mix", history: list[dict] | None = None) -> dict:

@@ -18,23 +18,54 @@ from app.config import BACKEND_DIR, settings
 from app.extract import extract, link_superseded
 from app.memory import MODES, memory
 from app.parsers import PARSERS, extract_text
+from app.storage_sync import storage_sync
 from app.store import Store
 
 log = logging.getLogger("orgmemory")
-store = Store(settings.db_path)
+_store: Store | None = None
+_ingest_sem = asyncio.Semaphore(1)
 SOURCE_TYPES = ("meeting", "email", "chat", "document", "report", "decision")
 _tasks: set[asyncio.Task] = set()
 _eval_state = {"running": False, "error": None}
 
 
+def get_store() -> Store:
+    global _store
+    if _store is None:
+        if settings.object_storage_enabled and not storage_sync.status()["restored"]:
+            raise RuntimeError("Tigris storage has not been restored yet; refusing to open Store.")
+        _store = Store(settings.db_path)
+    return _store
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await asyncio.to_thread(storage_sync.restore_from_storage)
     settings.uploads_dir.mkdir(parents=True, exist_ok=True)
+    store = get_store()
     await memory.start()
     try:
         yield
     finally:
+        if _tasks:
+            try:
+                done, pending = await asyncio.wait(list(_tasks), timeout=25)
+                for task in done:
+                    if not task.cancelled() and (exc := task.exception()) is not None:
+                        log.error("Ingestion task failed before shutdown: %s", exc)
+                if pending:
+                    log.warning("Cancelling %d pending ingestion task(s) after shutdown timeout.", len(pending))
+                    for task in pending:
+                        task.cancel()
+                    results = await asyncio.gather(*pending, return_exceptions=True)
+                    for res in results:
+                        if isinstance(res, Exception) and not isinstance(res, asyncio.CancelledError):
+                            log.error("Pending ingestion task raised during cancellation: %s", res)
+            except Exception:
+                log.exception("Error while draining active ingestion tasks during shutdown.")
         await memory.stop()
+        await storage_sync.sync_to_storage(store, memory)
+        store.close()
 
 
 app = FastAPI(title="Organisational Memory API", lifespan=lifespan)
@@ -50,35 +81,39 @@ def _require_llm() -> None:
 # ---------------------------------------------------------------- ingestion
 async def _ingest(doc_id: str, title: str, text: str, source_type: str,
                   project: str | None, doc_date: str | None) -> None:
-    try:
-        meta = await extract(text, title, source_type, doc_date, project)
-        header = (f"[{source_type.upper()}] {title}\nDate: {meta['date'] or 'unknown'}\n"
-                  f"Project: {meta['project'] or 'unknown'}\n\n")
-        await memory.insert(doc_id, header + text, file_path=title)
-        new_decisions = store.add_decisions(doc_id, meta["decisions"])
-        if new_decisions:
-            try:
-                all_decisions = store.list_decisions()
-                new_ids = {d["id"] for d in new_decisions}
-                by_project: dict[str, list[dict]] = {}
-                for d in new_decisions:
-                    if d.get("project"):
-                        by_project.setdefault(d["project"], []).append(d)
-                for proj, proj_new in by_project.items():
-                    proj_older = [
-                        d for d in all_decisions
-                        if d["id"] not in new_ids and d.get("project") == proj
-                    ]
-                    if proj_older:
-                        links = await link_superseded(proj_new, proj_older)
-                        store.mark_superseded(links)
-            except Exception:
-                log.exception("link_superseded failed for %s", title)
-        store.update_document(doc_id, status="ready", summary=meta["summary"], people=meta["people"],
-                              doc_date=meta["date"], project=meta["project"], error=None)
-    except Exception as e:
-        log.exception("ingest failed for %s", title)
-        store.update_document(doc_id, status="failed", error=str(e)[:500])
+    store = get_store()
+    async with _ingest_sem:
+        try:
+            meta = await extract(text, title, source_type, doc_date, project)
+            header = (f"[{source_type.upper()}] {title}\nDate: {meta['date'] or 'unknown'}\n"
+                      f"Project: {meta['project'] or 'unknown'}\n\n")
+            await memory.insert(doc_id, header + text, file_path=title)
+            new_decisions = store.add_decisions(doc_id, meta["decisions"])
+            if new_decisions:
+                try:
+                    all_decisions = store.list_decisions()
+                    new_ids = {d["id"] for d in new_decisions}
+                    by_project: dict[str, list[dict]] = {}
+                    for d in new_decisions:
+                        if d.get("project"):
+                            by_project.setdefault(d["project"], []).append(d)
+                    for proj, proj_new in by_project.items():
+                        proj_older = [
+                            d for d in all_decisions
+                            if d["id"] not in new_ids and d.get("project") == proj
+                        ]
+                        if proj_older:
+                            links = await link_superseded(proj_new, proj_older)
+                            store.mark_superseded(links)
+                except Exception:
+                    log.exception("link_superseded failed for %s", title)
+            store.update_document(doc_id, status="ready", summary=meta["summary"], people=meta["people"],
+                                  doc_date=meta["date"], project=meta["project"], error=None)
+        except Exception as e:
+            log.exception("ingest failed for %s", title)
+            store.update_document(doc_id, status="failed", error=str(e)[:500])
+        finally:
+            await storage_sync.sync_to_storage(store, memory)
 
 
 def _queue(title: str, text: str, source_type: str, project: str | None, doc_date: str | None) -> str:
@@ -86,7 +121,7 @@ def _queue(title: str, text: str, source_type: str, project: str | None, doc_dat
         raise HTTPException(422, f"'{title}' has no readable text")
     doc_id = f"doc-{uuid.uuid4().hex[:12]}"
     (settings.uploads_dir / f"{doc_id}.txt").write_text(text, encoding="utf-8")
-    store.add_document(doc_id, title, source_type, project or None, doc_date or None, len(text))
+    get_store().add_document(doc_id, title, source_type, project or None, doc_date or None, len(text))
     task = asyncio.create_task(_ingest(doc_id, title, text, source_type, project or None, doc_date or None))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
@@ -128,7 +163,7 @@ async def load_demo():
     _require_llm()
     folder = BACKEND_DIR / "sample_data"
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    existing = {d["title"] for d in store.list_documents()}
+    existing = {d["title"] for d in get_store().list_documents()}
     ids = []
     for item in manifest:
         if item["file"] in existing:
@@ -140,11 +175,12 @@ async def load_demo():
 
 @app.get("/api/documents")
 async def list_documents():
-    return store.list_documents()
+    return get_store().list_documents()
 
 
 @app.get("/api/documents/{doc_id}")
 async def get_document(doc_id: str):
+    store = get_store()
     doc = store.get_document(doc_id)
     if not doc:
         raise HTTPException(404, "document not found")
@@ -156,17 +192,20 @@ async def get_document(doc_id: str):
 
 @app.delete("/api/documents/{doc_id}")
 async def delete_document(doc_id: str):
+    store = get_store()
     if not store.get_document(doc_id):
         raise HTTPException(404, "document not found")
     await memory.delete(doc_id)
     store.delete_document(doc_id)
     (settings.uploads_dir / f"{doc_id}.txt").unlink(missing_ok=True)
+    await storage_sync.sync_to_storage(store, memory)
     return {"deleted": doc_id}
 
 
 @app.post("/api/documents/{doc_id}/retry")
 async def retry_document(doc_id: str):
     _require_llm()
+    store = get_store()
     doc = store.get_document(doc_id)
     if not doc:
         raise HTTPException(404, "document not found")
@@ -200,7 +239,9 @@ async def ask(body: AskIn):
     history = [{"role": m.get("role"), "content": str(m.get("content", ""))[:4000]}
                for m in body.history if m.get("role") in ("user", "assistant")]
     result = await memory.ask(body.question, body.mode, history)
+    store = get_store()
     store.log_query(body.question, body.mode, result["latency_ms"])
+    await storage_sync.sync_to_storage(store, memory)
     return result
 
 
@@ -216,13 +257,13 @@ async def graph_labels():
 
 @app.get("/api/decisions")
 async def decisions(project: str | None = None):
-    return store.list_decisions(project)
+    return get_store().list_decisions(project)
 
 
 # ---------------------------------------------------------------- insights & eval
 @app.get("/api/stats")
 async def stats():
-    return store.stats()
+    return get_store().stats()
 
 
 @app.get("/api/insights/expertise")
@@ -237,13 +278,15 @@ class DigestIn(BaseModel):
 @app.post("/api/insights/digest")
 async def digest(body: DigestIn):
     _require_llm()
-    return await insights.digest(store, body.project)
+    return await insights.digest(get_store(), body.project)
 
 
 async def _run_eval() -> None:
+    store = get_store()
     try:
         await evaluate.run(store)
         _eval_state["error"] = None
+        await storage_sync.sync_to_storage(store, memory)
     except Exception as e:
         log.exception("evaluation failed")
         _eval_state["error"] = str(e)[:500]
@@ -270,4 +313,5 @@ async def eval_results():
 async def health():
     provider = "Adaption AI" if "adaptionlabs" in settings.llm_base_url else settings.llm_base_url.split("/")[2]
     return {"ok": True, "llm_configured": bool(settings.llm_api_key), "model": settings.llm_model,
-            "provider": provider, "embed_model": settings.embed_model, "embed_provider": settings.embed_provider, "file_types": list(PARSERS), "source_types": SOURCE_TYPES}
+            "provider": provider, "embed_model": settings.embed_model, "embed_provider": settings.embed_provider,
+            "file_types": list(PARSERS), "source_types": SOURCE_TYPES, "object_storage": storage_sync.status()}

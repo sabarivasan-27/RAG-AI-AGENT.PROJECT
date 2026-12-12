@@ -56,6 +56,8 @@ class Store:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.executescript(SCHEMA)
         for col in ("superseded_by INTEGER", "change_reason TEXT"):
@@ -73,6 +75,20 @@ class Store:
         with self._lock:
             self._conn.execute(sql, args)
             self._conn.commit()
+
+    def snapshot_to(self, dest_path: Path) -> None:
+        """Create a consistent point-in-time snapshot using SQLite's online backup API."""
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock:
+            dest_conn = sqlite3.connect(dest_path)
+            try:
+                self._conn.backup(dest_conn)
+            finally:
+                dest_conn.close()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
 
     # ---- documents ----
     def add_document(self, doc_id: str, title: str, source_type: str, project: str | None,
