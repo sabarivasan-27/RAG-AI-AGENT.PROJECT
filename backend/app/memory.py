@@ -18,13 +18,16 @@ from typing import Any
 
 import numpy as np
 
+from app.config import settings
+
+if settings.embed_provider != "local":
+    os.environ.setdefault("EMBEDDING_USE_BASE64", "false")
+
 from lightrag import LightRAG, QueryParam
 from lightrag.kg.shared_storage import initialize_pipeline_status
 from lightrag.llm.openai import openai_complete_if_cache, openai_embed
 from lightrag.utils import EmbeddingFunc
 from openai import APITimeoutError, AsyncOpenAI, RateLimitError
-
-from app.config import settings
 
 MODES = ("mix", "hybrid", "local", "global", "naive")
 

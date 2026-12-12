@@ -28,6 +28,7 @@ export default function LibraryPage() {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<Doc | null>(null);
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<Doc | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<SourceType | "all">("all");
@@ -212,9 +213,27 @@ export default function LibraryPage() {
                 </span>
               )}
               {docList.some((d) => d.status === "failed") && (
-                <span className="text-[var(--danger)]">
-                  {docList.filter((d) => d.status === "failed").length} failed
-                </span>
+                <>
+                  <span className="text-[var(--danger)]">
+                    {docList.filter((d) => d.status === "failed").length} failed
+                  </span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        const failed = docList.filter((d) => d.status === "failed");
+                        for (const d of failed) {
+                          await api.retryDocument(d.id);
+                        }
+                      })
+                    }
+                  >
+                    <RotateCw className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    Retry all failed
+                  </Button>
+                </>
               )}
             </div>
           )}
@@ -287,10 +306,16 @@ export default function LibraryPage() {
                         onClick={() => api.document(d.id).then(setOpen)}
                       >
                         <p className="font-medium">{d.title}</p>
-                        {d.summary && (
-                          <p className="mt-0.5 line-clamp-1 text-[12px] text-[var(--text-muted)]">
-                            {d.summary}
+                        {d.status === "failed" && d.error ? (
+                          <p className="mt-0.5 line-clamp-1 text-[12px] text-[var(--danger)]">
+                            {d.error}
                           </p>
+                        ) : (
+                          d.summary && (
+                            <p className="mt-0.5 line-clamp-1 text-[12px] text-[var(--text-muted)]">
+                              {d.summary}
+                            </p>
+                          )
                         )}
                       </td>
                       <td className="px-3 py-3">
@@ -317,9 +342,22 @@ export default function LibraryPage() {
                               size="sm"
                               title="Retry"
                               aria-label={`Retry ${d.title}`}
-                              onClick={() => run(() => api.retryDocument(d.id))}
+                              disabled={retryingId === d.id}
+                              onClick={async () => {
+                                setRetryingId(d.id);
+                                try {
+                                  await run(() => api.retryDocument(d.id));
+                                } finally {
+                                  setRetryingId(null);
+                                }
+                              }}
                             >
-                              <RotateCw className="h-4 w-4 text-[var(--warning)]" strokeWidth={1.5} />
+                              <RotateCw
+                                className={`h-4 w-4 text-[var(--warning)] ${
+                                  retryingId === d.id ? "animate-spin" : ""
+                                }`}
+                                strokeWidth={1.5}
+                              />
                             </Button>
                           )}
                           <Button
