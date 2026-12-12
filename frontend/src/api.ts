@@ -116,8 +116,15 @@ export interface EvalState {
   };
 }
 
+const rawBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
+const API_BASE = rawBaseUrl
+  ? rawBaseUrl.endsWith("/api")
+    ? rawBaseUrl
+    : `${rawBaseUrl}/api`
+  : "/api";
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api${path}`, init);
+  const res = await fetch(`${API_BASE}${path}`, init);
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`;
     try {
