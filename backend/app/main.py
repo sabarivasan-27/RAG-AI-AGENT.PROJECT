@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from app import evaluate, insights
 from app.config import BACKEND_DIR, settings
 from app.extract import extract, link_superseded
+from app.greeting import get_greeting_response
 from app.memory import MODES, memory
 from app.parsers import PARSERS, extract_text
 from app.storage_sync import storage_sync
@@ -319,16 +320,28 @@ async def retry_document(doc_id: str):
 
 # ---------------------------------------------------------------- retrieval
 class AskIn(BaseModel):
-    question: str = Field(min_length=3, max_length=2000)
+    question: str = Field(min_length=2, max_length=2000)
     mode: str = "mix"
     history: list[dict] = Field(default_factory=list, max_length=20)
 
 
 @app.post("/api/ask")
 async def ask(body: AskIn):
-    _require_llm()
     if body.mode not in MODES:
         raise HTTPException(422, f"mode must be one of {MODES}")
+    t0 = time.perf_counter()
+    greeting_reply = get_greeting_response(body.question)
+    if greeting_reply is not None:
+        return {
+            "answer": greeting_reply,
+            "found": True,
+            "mode": body.mode,
+            "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
+            "references": [],
+            "entities": [],
+            "chunks": [],
+        }
+    _require_llm()
     history = [{"role": m.get("role"), "content": str(m.get("content", ""))[:4000]}
                for m in body.history if m.get("role") in ("user", "assistant")]
     result = await memory.ask(body.question, body.mode, history)
