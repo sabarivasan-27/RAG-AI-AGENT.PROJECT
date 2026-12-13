@@ -17,6 +17,7 @@ from typing import Literal
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field
 
 from app import evaluate, insights
@@ -99,6 +100,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
 def _require_llm() -> None:
@@ -350,8 +352,9 @@ async def graph_labels():
 
 
 @app.get("/api/decisions")
-async def decisions(project: str | None = None):
-    return get_store().list_decisions(project)
+async def decisions(project: str | None = None, limit: int | None = None, latest: bool = False):
+    clamped_limit = max(1, min(limit, 500)) if limit is not None else None
+    return get_store().list_decisions(project, limit=clamped_limit, latest=latest)
 
 
 # ---------------------------------------------------------------- insights & eval

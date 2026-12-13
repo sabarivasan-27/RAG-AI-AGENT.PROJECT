@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS queries (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_decisions_date ON decisions(decision_date);
+CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(status);
+CREATE INDEX IF NOT EXISTS idx_documents_project ON documents(project);
 """
 
 
@@ -152,14 +154,24 @@ class Store:
                     )
             self._conn.commit()
 
-    def list_decisions(self, project: str | None = None) -> list[dict]:
+    def list_decisions(
+        self,
+        project: str | None = None,
+        limit: int | None = None,
+        latest: bool = False,
+    ) -> list[dict]:
         sql = ("SELECT d.*, doc.title AS doc_title, doc.source_type FROM decisions d"
                " JOIN documents doc ON doc.id = d.doc_id")
-        args: tuple = ()
+        args: list[Any] = []
         if project:
             sql += " WHERE d.project = ?"
-            args = (project,)
-        return self._rows(sql + " ORDER BY COALESCE(d.decision_date, d.created_at)", args)
+            args.append(project)
+        order = "DESC, d.id DESC" if latest else "ASC, d.id ASC"
+        sql += f" ORDER BY COALESCE(d.decision_date, d.created_at) {order}"
+        if limit is not None and limit > 0:
+            sql += " LIMIT ?"
+            args.append(int(limit))
+        return self._rows(sql, tuple(args))
 
     # ---- queries ----
     def log_query(self, question: str, mode: str, latency_ms: float) -> None:
@@ -167,15 +179,39 @@ class Store:
                    (question, mode, latency_ms, _now()))
 
     def stats(self) -> dict:
-        one = lambda sql: self._rows(sql)[0]  # noqa: E731
+        with self._lock:
+            doc_counts = dict(
+                self._conn.execute(
+                    "SELECT"
+                    " COALESCE(SUM(CASE WHEN status = 'ready' THEN 1 ELSE 0 END), 0) AS ready_n,"
+                    " COALESCE(SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END), 0) AS proc_n"
+                    " FROM documents"
+                ).fetchone()
+            )
+            dec_count = self._conn.execute("SELECT COUNT(*) AS n FROM decisions").fetchone()["n"]
+            query_stats = dict(
+                self._conn.execute(
+                    "SELECT COUNT(*) AS n, COALESCE(AVG(latency_ms), 0) AS v FROM queries"
+                ).fetchone()
+            )
+            by_source = [
+                dict(r)
+                for r in self._conn.execute(
+                    "SELECT source_type, COUNT(*) AS n FROM documents WHERE status = 'ready' GROUP BY source_type"
+                ).fetchall()
+            ]
+            projects = [
+                r["project"]
+                for r in self._conn.execute(
+                    "SELECT DISTINCT project FROM documents WHERE project IS NOT NULL AND project != '' ORDER BY project"
+                ).fetchall()
+            ]
         return {
-            "documents": one("SELECT COUNT(*) AS n FROM documents WHERE status = 'ready'")["n"],
-            "processing": one("SELECT COUNT(*) AS n FROM documents WHERE status = 'processing'")["n"],
-            "decisions": one("SELECT COUNT(*) AS n FROM decisions")["n"],
-            "queries": one("SELECT COUNT(*) AS n FROM queries")["n"],
-            "avg_latency_ms": one("SELECT COALESCE(AVG(latency_ms), 0) AS v FROM queries")["v"],
-            "by_source": self._rows(
-                "SELECT source_type, COUNT(*) AS n FROM documents WHERE status = 'ready' GROUP BY source_type"),
-            "projects": [r["project"] for r in self._rows(
-                "SELECT DISTINCT project FROM documents WHERE project IS NOT NULL AND project != '' ORDER BY project")],
+            "documents": doc_counts["ready_n"],
+            "processing": doc_counts["proc_n"],
+            "decisions": dec_count,
+            "queries": query_stats["n"],
+            "avg_latency_ms": query_stats["v"],
+            "by_source": by_source,
+            "projects": projects,
         }

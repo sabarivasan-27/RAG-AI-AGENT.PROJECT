@@ -59,7 +59,10 @@ export function ParallaxFloating({
     const reducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion) return;
+    const isCoarseOrMobile =
+      typeof window !== "undefined" &&
+      (window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 768);
+    if (reducedMotion || isCoarseOrMobile) return;
 
     const onMouseMove = (e: MouseEvent) => {
       const nx = e.clientX / window.innerWidth - 0.5;
@@ -69,24 +72,29 @@ export function ParallaxFloating({
     };
 
     const tick = (now: number) => {
-      const { x: tx, y: ty } = targetRef.current;
-      elementsRef.current.forEach((item) => {
-        const driftX = Math.cos(now * item.speed + item.phase) * (8 + item.depth * 3);
-        const driftY = Math.sin(now * item.speed * 1.2 + item.phase) * (10 + item.depth * 4);
-        const rot = Math.sin(now * item.speed * 0.8 + item.phase) * (6 + item.depth * 2);
-        const goalX = tx * item.depth + driftX;
-        const goalY = ty * item.depth + driftY;
-        item.currentX += (goalX - item.currentX) * easingFactor;
-        item.currentY += (goalY - item.currentY) * easingFactor;
-        item.el.style.transform = `translate3d(${item.currentX.toFixed(2)}px, ${item.currentY.toFixed(2)}px, 0) rotate(${rot.toFixed(2)}deg)`;
-      });
+      if (!document.hidden) {
+        const { x: tx, y: ty } = targetRef.current;
+        elementsRef.current.forEach((item) => {
+          const driftX = Math.cos(now * item.speed + item.phase) * (8 + item.depth * 3);
+          const driftY = Math.sin(now * item.speed * 1.2 + item.phase) * (10 + item.depth * 4);
+          const rot = Math.sin(now * item.speed * 0.8 + item.phase) * (6 + item.depth * 2);
+          const goalX = tx * item.depth + driftX;
+          const goalY = ty * item.depth + driftY;
+          item.currentX += (goalX - item.currentX) * easingFactor;
+          item.currentY += (goalY - item.currentY) * easingFactor;
+          item.el.style.transform = `translate3d(${item.currentX.toFixed(2)}px, ${item.currentY.toFixed(2)}px, 0) rotate(${rot.toFixed(2)}deg)`;
+        });
+      }
       rafRef.current = window.requestAnimationFrame(tick);
     };
 
-    window.addEventListener("mousemove", onMouseMove, { passive: true });
-    rafRef.current = window.requestAnimationFrame(tick);
+    let startTimer: number | null = window.setTimeout(() => {
+      window.addEventListener("mousemove", onMouseMove, { passive: true });
+      rafRef.current = window.requestAnimationFrame(tick);
+    }, 150);
 
     return () => {
+      if (startTimer !== null) window.clearTimeout(startTimer);
       window.removeEventListener("mousemove", onMouseMove);
       if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
     };

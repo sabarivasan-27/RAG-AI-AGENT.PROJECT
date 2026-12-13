@@ -123,19 +123,33 @@ const API_BASE = rawBaseUrl
     : `${rawBaseUrl}/api`
   : "/api";
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, init);
-  if (!res.ok) {
-    let message = `${res.status} ${res.statusText}`;
-    try {
-      const body = await res.json();
-      message = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail ?? body);
-    } catch {
-      /* response was not JSON */
+async function request<T>(path: string, init?: RequestInit, timeoutMs = 15000): Promise<T> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      signal: init?.signal ?? controller.signal,
+    });
+    if (!res.ok) {
+      let message = `${res.status} ${res.statusText}`;
+      try {
+        const body = await res.json();
+        message = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail ?? body);
+      } catch {
+        /* response was not JSON */
+      }
+      throw new Error(message);
     }
-    throw new Error(message);
+    return (await res.json()) as T;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error("Request timed out — the memory server may be waking up. Please retry.");
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
   }
-  return res.json() as Promise<T>;
 }
 
 const json = (body: unknown): RequestInit => ({
@@ -144,9 +158,18 @@ const json = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+let inflightStats: Promise<Stats> | null = null;
+
 export const api = {
   health: () => request<{ ok: boolean; llm_configured: boolean; model: string; provider?: string }>("/health"),
-  stats: () => request<Stats>("/stats"),
+  stats: () => {
+    if (!inflightStats) {
+      inflightStats = request<Stats>("/stats").finally(() => {
+        inflightStats = null;
+      });
+    }
+    return inflightStats;
+  },
 
   documents: () => request<Doc[]>("/documents"),
   document: (id: string) => request<Doc>(`/documents/${id}`),
@@ -158,27 +181,35 @@ export const api = {
     form.append("source_type", meta.source_type);
     form.append("project", meta.project);
     form.append("doc_date", meta.doc_date);
-    return request<{ ids: string[] }>("/documents", { method: "POST", body: form });
+    return request<{ ids: string[] }>("/documents", { method: "POST", body: form }, 120000);
   },
   addText: (body: { title: string; text: string; source_type: SourceType; project: string; doc_date: string }) =>
-    request<{ id: string }>("/documents/text", json(body)),
-  loadDemo: () => request<{ queued: number; skipped: number }>("/demo/load", { method: "POST" }),
+    request<{ id: string }>("/documents/text", json(body), 60000),
+  loadDemo: () => request<{ queued: number; skipped: number }>("/demo/load", { method: "POST" }, 120000),
 
   ask: (question: string, mode: string, history: { role: string; content: string }[]) =>
-    request<AskResult>("/ask", json({ question, mode, history })),
+    request<AskResult>("/ask", json({ question, mode, history }), 120000),
 
   graph: (label = "*", maxNodes = 300) =>
     request<{ nodes: GraphNode[]; edges: GraphEdge[]; truncated: boolean }>(
       `/graph?label=${encodeURIComponent(label)}&max_nodes=${maxNodes}`,
+      undefined,
+      30000,
     ),
   graphLabels: () => request<string[]>("/graph/labels"),
 
-  decisions: (project?: string) =>
-    request<Decision[]>(`/decisions${project ? `?project=${encodeURIComponent(project)}` : ""}`),
+  decisions: (project?: string, opts?: { limit?: number; latest?: boolean }) => {
+    const params = new URLSearchParams();
+    if (project) params.set("project", project);
+    if (opts?.limit) params.set("limit", String(opts.limit));
+    if (opts?.latest) params.set("latest", "true");
+    const qs = params.toString();
+    return request<Decision[]>(`/decisions${qs ? `?${qs}` : ""}`);
+  },
 
-  expertise: () => request<{ person: string; topics: string[]; count: number }[]>("/insights/expertise"),
-  digest: (project?: string) => request<Digest>("/insights/digest", json({ project: project || null })),
+  expertise: () => request<{ person: string; topics: string[]; count: number }[]>("/insights/expertise", undefined, 30000),
+  digest: (project?: string) => request<Digest>("/insights/digest", json({ project: project || null }), 120000),
 
   evalState: () => request<EvalState>("/eval"),
-  runEval: () => request<{ started: boolean }>("/eval/run", { method: "POST" }),
+  runEval: () => request<{ started: boolean }>("/eval/run", { method: "POST" }, 120000),
 };

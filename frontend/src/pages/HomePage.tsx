@@ -60,12 +60,32 @@ function annularSectorPath(
   ].join(" ");
 }
 
+const STATS_CACHE_KEY = "retrivix:stats:v1";
+const DECISIONS_CACHE_KEY = "retrivix:decisions:v1";
+
+function readCached<T>(key: string): T | null {
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCached(key: string, value: unknown) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
 export default function HomePage({ navigate }: { navigate: Navigate }) {
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [decisions, setDecisions] = useState<Decision[]>([]);
+  const [stats, setStats] = useState<Stats | null>(() => readCached<Stats>(STATS_CACHE_KEY));
+  const [decisions, setDecisions] = useState<Decision[]>(() => readCached<Decision[]>(DECISIONS_CACHE_KEY) ?? []);
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
-  const [initialLoading, setInitialLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(() => readCached<Stats>(STATS_CACHE_KEY) === null);
   const [error, setError] = useState<string | null>(null);
   const [hoveredType, setHoveredType] = useState<SourceType | null>(null);
 
@@ -75,6 +95,7 @@ export default function HomePage({ navigate }: { navigate: Navigate }) {
       .stats()
       .then((s) => {
         setStats(s);
+        writeCached(STATS_CACHE_KEY, s);
         setInitialLoading(false);
       })
       .catch((e) => {
@@ -82,16 +103,25 @@ export default function HomePage({ navigate }: { navigate: Navigate }) {
         setInitialLoading(false);
       });
     api
-      .decisions()
-      .then((d) => setDecisions(d.slice(-5).reverse()))
+      .decisions(undefined, { limit: 5, latest: true })
+      .then((d) => {
+        setDecisions(d);
+        writeCached(DECISIONS_CACHE_KEY, d);
+      })
       .catch(() => undefined);
   };
 
   useEffect(() => {
     refresh();
-    const t = setInterval(refresh, 5000); // keeps counts live while documents are processing
-    return () => clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    if (!stats || stats.processing <= 0) return;
+    const t = window.setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 5000);
+    return () => window.clearInterval(t);
+  }, [stats?.processing]);
 
   const loadDemo = async () => {
     setLoading(true);

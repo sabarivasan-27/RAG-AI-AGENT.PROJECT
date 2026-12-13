@@ -14,17 +14,18 @@ import {
   PanelLeftOpen,
   X,
 } from "lucide-react";
-import { Component, useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { Component, Suspense, lazy, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { api } from "./api";
-import { ErrorBox } from "./components/ui";
+import { CardSkeleton, ErrorBox } from "./components/ui";
 import ParallaxFloatingSymbols from "./components/ui/m-parallax-floating-3";
-import AskPage from "./pages/AskPage";
-import GraphPage from "./pages/GraphPage";
 import HomePage from "./pages/HomePage";
-import ImpactPage from "./pages/ImpactPage";
-import InsightsPage from "./pages/InsightsPage";
-import LibraryPage from "./pages/LibraryPage";
-import TimelinePage from "./pages/TimelinePage";
+
+const AskPage = lazy(() => import("./pages/AskPage"));
+const GraphPage = lazy(() => import("./pages/GraphPage"));
+const ImpactPage = lazy(() => import("./pages/ImpactPage"));
+const InsightsPage = lazy(() => import("./pages/InsightsPage"));
+const LibraryPage = lazy(() => import("./pages/LibraryPage"));
+const TimelinePage = lazy(() => import("./pages/TimelinePage"));
 
 // Keeps one broken page from turning the whole app into a white screen during the demo.
 class PageBoundary extends Component<{ children: ReactNode }, { err: string | null }> {
@@ -226,13 +227,15 @@ export default function App() {
       <main className="relative z-10 min-w-0 flex-1 p-6">
         <div key={route.page} className="page-enter mx-auto max-w-[1200px]">
           <PageBoundary key={route.page}>
-            {route.page === "home" && <HomePage navigate={navigate} />}
-            {route.page === "ask" && <AskPage initialQuestion={route.arg} />}
-            {route.page === "library" && <LibraryPage />}
-            {route.page === "graph" && <GraphPage initialLabel={route.arg} navigate={navigate} />}
-            {route.page === "timeline" && <TimelinePage navigate={navigate} />}
-            {route.page === "insights" && <InsightsPage navigate={navigate} />}
-            {route.page === "impact" && <ImpactPage />}
+            <Suspense fallback={<CardSkeleton rows={4} />}>
+              {route.page === "home" && <HomePage navigate={navigate} />}
+              {route.page === "ask" && <AskPage initialQuestion={route.arg} />}
+              {route.page === "library" && <LibraryPage />}
+              {route.page === "graph" && <GraphPage initialLabel={route.arg} navigate={navigate} />}
+              {route.page === "timeline" && <TimelinePage navigate={navigate} />}
+              {route.page === "insights" && <InsightsPage navigate={navigate} />}
+              {route.page === "impact" && <ImpactPage />}
+            </Suspense>
           </PageBoundary>
         </div>
       </main>

@@ -15,4 +15,14 @@ export default defineConfig({
     port: 5173,
     proxy: { "/api": "http://localhost:8000" },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "react-vendor": ["react", "react-dom"],
+          "icons-vendor": ["lucide-react"],
+        },
+      },
+    },
+  },
 });

@@ -243,17 +243,26 @@ class TestIngestionAndStorage(unittest.IsolatedAsyncioTestCase):
                 ok = await sync.sync_to_storage(self.db, mem)
                 self.assertTrue(ok)
                 self.assertIn("data/_manifest.json", bucket_objs)
-                self.assertIn("data/memory.db", bucket_objs)
-                self.assertIn("data/rag/vdb_chunks.json", bucket_objs)
+                manifest = json.loads(bucket_objs["data/_manifest.json"].decode("utf-8"))
+                files = manifest["files"]
+                for rel in ("memory.db", "rag/vdb_chunks.json", "uploads/doc-1.txt"):
+                    self.assertIn(rel, files)
+                    entry = files[rel]
+                    self.assertEqual(entry["key"], f"data/objects/{entry['sha256']}")
+                    self.assertIn(entry["key"], bucket_objs)
+                    self.assertEqual(len(bucket_objs[entry["key"]]), entry["size"])
+                self.assertNotIn("rag/.lightrag_storage.lock", files)
                 self.assertNotIn("data/rag/.lightrag_storage.lock", bucket_objs)
 
-            # Restore into a fresh directory and verify SQLite & LightRAG files return
+            # Restore into a fresh directory and verify SQLite, LightRAG & upload files return
             data_dir2 = self.tmp_path / "restored_data"
             s3_settings2 = _make_settings(data_dir2, with_s3=True)
             with patch.object(storage_sync, "settings", s3_settings2):
                 sync2 = storage_sync.StorageSync()
                 with patch.object(sync2, "_client", return_value=MockS3()):
                     sync2.restore_from_storage()
+                    self.assertTrue((s3_settings2.rag_dir / "vdb_chunks.json").exists())
+                    self.assertEqual((s3_settings2.uploads_dir / "doc-1.txt").read_text(encoding="utf-8"), "persisted text")
                     s2 = store.Store(s3_settings2.db_path)
                     try:
                         docs = s2.list_documents()
@@ -261,6 +270,62 @@ class TestIngestionAndStorage(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(docs[0]["id"], "doc-1")
                     finally:
                         s2.close()
+
+            # Legacy unversioned manifest compatibility (entries without explicit 'key')
+            legacy_payload = json.dumps({"legacy": True}).encode("utf-8")
+            import hashlib
+            legacy_sha = hashlib.sha256(legacy_payload).hexdigest()
+            legacy_objs = {
+                "data/_manifest.json": json.dumps({
+                    "version": 1,
+                    "files": {"rag/legacy.json": {"size": len(legacy_payload), "sha256": legacy_sha}},
+                }).encode("utf-8"),
+                "data/rag/legacy.json": legacy_payload,
+            }
+            data_dir3 = self.tmp_path / "legacy_restored"
+            s3_settings3 = _make_settings(data_dir3, with_s3=True)
+            with patch.object(storage_sync, "settings", s3_settings3):
+                sync3 = storage_sync.StorageSync()
+
+                class LegacyMockS3(MockS3):
+                    def get_object(self, Bucket, Key):
+                        if Key not in legacy_objs:
+                            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+                        class Body:
+                            def read(self): return legacy_objs[Key]
+                        return {"Body": Body()}
+
+                    def download_file(self, Bucket, Key, dst):
+                        Path(dst).write_bytes(legacy_objs[Key])
+
+                with patch.object(sync3, "_client", return_value=LegacyMockS3()):
+                    sync3.restore_from_storage()
+                    self.assertTrue(sync3.status()["restored"])
+                    self.assertEqual((s3_settings3.rag_dir / "legacy.json").read_bytes(), legacy_payload)
+
+            # Failure safety: checksum mismatch aborts restore without marking restored=True
+            bad_objs = dict(legacy_objs)
+            bad_objs["data/rag/legacy.json"] = b"corrupted"
+            data_dir4 = self.tmp_path / "corrupt_restored"
+            s3_settings4 = _make_settings(data_dir4, with_s3=True)
+            with patch.object(storage_sync, "settings", s3_settings4):
+                sync4 = storage_sync.StorageSync()
+
+                class BadMockS3(MockS3):
+                    def get_object(self, Bucket, Key):
+                        if Key not in bad_objs:
+                            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+                        class Body:
+                            def read(self): return bad_objs[Key]
+                        return {"Body": Body()}
+
+                    def download_file(self, Bucket, Key, dst):
+                        Path(dst).write_bytes(bad_objs[Key])
+
+                with patch.object(sync4, "_client", return_value=BadMockS3()):
+                    with self.assertRaises(RuntimeError):
+                        sync4.restore_from_storage()
+                    self.assertFalse(sync4.status()["restored"])
 
 
 if __name__ == "__main__":
