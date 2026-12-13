@@ -59,16 +59,22 @@ export function ParallaxFloating({
     const reducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const isCoarseOrMobile =
-      typeof window !== "undefined" &&
-      (window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 768);
-    if (reducedMotion || isCoarseOrMobile) return;
+    if (reducedMotion) return;
 
-    const onMouseMove = (e: MouseEvent) => {
-      const nx = e.clientX / window.innerWidth - 0.5;
-      const ny = e.clientY / window.innerHeight - 0.5;
+    const updateTarget = (clientX: number, clientY: number) => {
+      const nx = clientX / window.innerWidth - 0.5;
+      const ny = clientY / window.innerHeight - 0.5;
       targetRef.current.x = nx * 90 * sensitivity;
       targetRef.current.y = ny * 90 * sensitivity;
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      updateTarget(e.clientX, e.clientY);
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const touch = e.touches[0];
+      if (touch) updateTarget(touch.clientX, touch.clientY);
     };
 
     const tick = (now: number) => {
@@ -88,14 +94,16 @@ export function ParallaxFloating({
       rafRef.current = window.requestAnimationFrame(tick);
     };
 
-    let startTimer: number | null = window.setTimeout(() => {
+    const startTimer = window.setTimeout(() => {
       window.addEventListener("mousemove", onMouseMove, { passive: true });
+      window.addEventListener("touchmove", onTouchMove, { passive: true });
       rafRef.current = window.requestAnimationFrame(tick);
     }, 150);
 
     return () => {
-      if (startTimer !== null) window.clearTimeout(startTimer);
+      window.clearTimeout(startTimer);
       window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("touchmove", onTouchMove);
       if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
     };
   }, [sensitivity, easingFactor]);
