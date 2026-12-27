@@ -118,10 +118,15 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
     setLastQuestion(null);
   };
 
-  const send = async (question: string) => {
+  const send = async (question: string, isRetry = false) => {
     if (question.trim().length < 2 || loading) return;
-    const history = messages.map((m) => ({ role: m.role, content: m.content })).slice(-6);
-    setMessages((m) => [...m, { role: "user", content: question }]);
+    const baseMessages = isRetry && messages[messages.length - 1]?.role === "user"
+      ? messages.slice(0, -1)
+      : messages;
+    const history = baseMessages.map((m) => ({ role: m.role, content: m.content })).slice(-6);
+    if (!isRetry) {
+      setMessages((m) => [...m, { role: "user", content: question }]);
+    }
     setLastQuestion(question);
     setInput("");
     setLoading(true);
@@ -347,7 +352,7 @@ export default function AskPage({ initialQuestion }: { initialQuestion?: string 
           {loading && <Spinner label="Searching memory…" />}
           <ErrorBox
             error={error}
-            onRetry={lastQuestion ? () => send(lastQuestion) : undefined}
+            onRetry={lastQuestion ? () => send(lastQuestion, true) : undefined}
           />
           <div ref={bottom} />
         </div>

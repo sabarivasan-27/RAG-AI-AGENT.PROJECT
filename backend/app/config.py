@@ -71,10 +71,14 @@ def load_settings() -> Settings:
     llm_key = _env("LLM_API_KEY", _env("ADAPTION_API_KEY"))
     default_data_dir = "/tmp/orgmemory-data" if os.getenv("VERCEL") else str(BACKEND_DIR / "data")
     data_dir = Path(_env("DATA_DIR", default_data_dir)).resolve()
+    llm_base_url = _env("LLM_BASE_URL", ADAPTION_URL)
+    llm_model = _env("LLM_MODEL", "deepseek-v4.1-flash-1017")
+    if "adaptionlabs.ai" in llm_base_url and llm_model == "deepseek-v4-flash":
+        llm_model = "deepseek-v4.1-flash-1017"
     return Settings(
-        llm_base_url=_env("LLM_BASE_URL", ADAPTION_URL),
+        llm_base_url=llm_base_url,
         llm_api_key=llm_key,
-        llm_model=_env("LLM_MODEL", "deepseek-v4-flash"),
+        llm_model=llm_model,
         # "none" turns off hidden reasoning tokens: ~4x faster and cheaper. Empty = provider default.
         llm_reasoning_effort=_env("LLM_REASONING_EFFORT", "none"),
         embed_provider=_env("EMBED_PROVIDER", "local").lower(),

@@ -92,6 +92,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Organisational Memory API", lifespan=lifespan)
 _allowed_origins = list(dict.fromkeys([
     "https://retrivix-frontend.onrender.com",
+    "https://rag-ai-agent-project.vercel.app",
     *(o.rstrip("/") for o in settings.cors_origins if o.strip()),
 ]))
 app.add_middleware(
@@ -344,7 +345,16 @@ async def ask(body: AskIn):
     _require_llm()
     history = [{"role": m.get("role"), "content": str(m.get("content", ""))[:4000]}
                for m in body.history if m.get("role") in ("user", "assistant")]
-    result = await memory.ask(body.question, body.mode, history)
+    try:
+        result = await memory.ask(body.question, body.mode, history)
+    except asyncio.TimeoutError as e:
+        raise HTTPException(504, "Memory query timed out. Please try again.") from e
+    except Exception as e:
+        log.exception("POST /api/ask failed")
+        msg = str(e)
+        if "429" in msg or "rate limit" in msg.lower():
+            raise HTTPException(429, "AI provider rate limit reached. Please retry in a moment.") from e
+        raise HTTPException(502, f"Memory query failed: {msg[:200]}") from e
     store = get_store()
     store.log_query(body.question, body.mode, result["latency_ms"])
     _trim_memory()
